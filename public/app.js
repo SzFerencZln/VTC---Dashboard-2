@@ -39,10 +39,13 @@ async function request(path, body) {
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify(body),
         };
-  const response = await fetch("/api/" + path, {
-    ...options,
-    cache: "no-store",
-  });
+  let response;
+  try {
+    response = await fetch("/api/" + path, { ...options, cache: "no-store" });
+  } catch (error) {
+    if (!(error instanceof TypeError)) throw error;
+    throw new Error("Cannot reach the dashboard server. Once it is back online, refresh to check the latest job status before retrying.");
+  }
   const answer = await response.json();
   if (!response.ok) {
     if (response.status === 401 && data) showAuth();
