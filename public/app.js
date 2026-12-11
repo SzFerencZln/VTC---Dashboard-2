@@ -347,6 +347,11 @@ function reviews(container) {
 }
 function fleetJobs(container) {
   const box = panel("Fleet jobs");
+  if (!Array.isArray(data.fleetJobs)) {
+    box.append(node("p", "This server version does not support fleet job management. Restart the dashboard server with the latest code, then select Refresh."));
+    container.append(box);
+    return;
+  }
   if (!data.fleetJobs.length) box.append(node("p", "No fleet jobs logged yet."));
   for (const job of data.fleetJobs) {
     const row = node("div", undefined, "row");
