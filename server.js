@@ -19,6 +19,14 @@ CREATE TABLE IF NOT EXISTS jobs(id INTEGER PRIMARY KEY,uid INTEGER NOT NULL,orig
 const get = (sql, ...args) => db.prepare(sql).get(...args);
 const all = (sql, ...args) => db.prepare(sql).all(...args);
 const run = (sql, ...args) => db.prepare(sql).run(...args);
+if (!all("PRAGMA table_info(jobs)").some(column => column.name === "logged_at")) {
+  db.exec("ALTER TABLE jobs ADD COLUMN logged_at INTEGER");
+}
+// A trigger also timestamps submissions from an older server during an upgrade.
+db.exec(`CREATE TRIGGER IF NOT EXISTS timestamp_new_job AFTER INSERT ON jobs
+  WHEN NEW.logged_at IS NULL BEGIN
+    UPDATE jobs SET logged_at=unixepoch() WHERE id=NEW.id;
+  END;`);
 const secret = () => randomBytes(32).toString("base64url");
 const hash = (value) => createHash("sha256").update(value).digest("hex");
 function passwordHash(password, salt = randomBytes(16).toString("hex")) {
@@ -247,9 +255,21 @@ const server = http.createServer(async (req, res) => {
       return reply({ ok: true });
     }
     if (route === "GET /api/dashboard") {
+      const monday = new Date();
+      monday.setUTCHours(0,0,0,0);
+      monday.setUTCDate(monday.getUTCDate() - (monday.getUTCDay()+6)%7);
+      const weekStart = monday.getTime()/1000;
       const leaderboard = all(
-        `SELECT u.id,u.name,CAST(COALESCE(SUM(j.meters),0)/1000 AS INTEGER) points FROM users u LEFT JOIN jobs j ON j.uid=u.id AND j.status='approved' WHERE u.status='approved' GROUP BY u.id ORDER BY points DESC,u.name`,
-      ).map((row) => ({ ...row, rank: rank(row.points) }));
+        `SELECT u.id,u.name, COUNT(j.id) jobs, COALESCE(SUM(j.meters),0) meters,
+          COUNT(j.id) FILTER (WHERE j.logged_at >= ? AND j.logged_at < ?) weeklyJobs,
+          COALESCE(SUM(j.meters) FILTER (WHERE j.logged_at >= ? AND j.logged_at < ?),0) weeklyMeters
+         FROM users u LEFT JOIN jobs j ON j.uid=u.id AND j.status='approved'
+         WHERE u.status='approved' GROUP BY u.id ORDER BY meters DESC,u.name,u.id`,
+        weekStart,weekStart+604800,weekStart,weekStart+604800
+      ).map(row => {
+        const points = Math.floor(row.meters/1000);
+        return {...row, points, rank: rank(points)};
+      });
       const { points } = leaderboard.find((row) => row.id === user.id);
       const next = ranks.find(([threshold]) => threshold > points);
       const jobs = all(
@@ -264,6 +284,7 @@ const server = http.createServer(async (req, res) => {
         nextRank: next ? { name: next[1], points: next[0] } : null,
         jobs,
         leaderboard,
+        weekStart: monday.toISOString().slice(0,10),
         fleetJobs: admin ? all("SELECT j.id,u.name,origin,destination,cargo,meters/1000.0 km,source,j.status FROM jobs j JOIN users u ON u.id=j.uid WHERE j.status!='deleted' ORDER BY j.id DESC") : [],
         pendingUsers: admin
           ? all("SELECT id,name FROM users WHERE status='pending'")

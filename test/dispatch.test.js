@@ -5,6 +5,7 @@ import { once } from "node:events";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
+import { DatabaseSync } from "node:sqlite";
 
 test("membership, manual review, telemetry retries and promotions", async (t) => {
   const dir = await mkdtemp(path.join(tmpdir(), "dispatch-test-"));
@@ -79,6 +80,15 @@ test("membership, manual review, telemetry retries and promotions", async (t) =>
   const promoted = await dashboard(driver);
   assert.equal(promoted.points, 1000);
   assert.equal(promoted.rank, "Driver");
+  const entry = promoted.leaderboard.find(d => d.name === "Hauler");
+  assert.equal(entry.weeklyJobs, 1);
+  assert.equal(entry.weeklyMeters, 1000000);
+  const historical = new DatabaseSync(path.join(dir, "dispatch.sqlite"));
+  historical.prepare("UPDATE jobs SET logged_at=? WHERE id=?").run(Date.parse(promoted.weekStart)/1000-1,id);
+  historical.close();
+  const previousWeek = (await dashboard(driver)).leaderboard.find(d => d.name === "Hauler");
+  assert.equal(previousWeek.jobs, 1);
+  assert.equal(previousWeek.weeklyJobs, 0);
   const { token } = await (await api("token", {}, driver)).json();
   const delivery = { ...job, event: "delivery-1" };
   assert.equal((await api("tracked", delivery, driver)).status, 401);

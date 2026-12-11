@@ -194,6 +194,44 @@ function overview(container) {
   columns.append(history(data.jobs), fleet);
   container.append(stats, columns);
 }
+let weeklyBoard = false;
+function standings(container) {
+  const box = panel("Fleet leaderboard");
+  container.append(box);
+  if (!data.weekStart) {
+    box.append(node("p", "Restart the dashboard server with the latest code to load fleet statistics."));
+    return;
+  }
+  const controls = node("div", undefined, "actions");
+  for (const [label, weekly] of [["Overall", false], ["This week", true]]) {
+    const toggle = button(label, () => {
+      weeklyBoard = weekly;
+      render();
+      $("#content [aria-pressed=true]").focus();
+    }, weekly === weeklyBoard ? "primary" : "");
+    toggle.setAttribute("aria-pressed", String(weekly === weeklyBoard));
+    controls.append(toggle);
+  }
+  const drivers = data.leaderboard.map(driver => ({
+    name: driver.name, jobs: weeklyBoard ? driver.weeklyJobs : driver.jobs,
+    meters: weeklyBoard ? driver.weeklyMeters : driver.meters
+  })).sort((a,b) => b.meters-a.meters || a.name.localeCompare(b.name));
+  const total = drivers.reduce((sum,d) => ({
+    jobs:sum.jobs+d.jobs, meters:sum.meters+d.meters, points:sum.points+Math.floor(d.meters/1000)
+  }), {jobs:0, meters:0, points:0});
+  const stats = node("div", undefined, "stats");
+  stats.append(metric("Distance", number(total.meters/1000)+" km", "Fleet total"),
+    metric("Points", number(total.points), "Combined driver points"),
+    metric("Deliveries", number(total.jobs), "Approved jobs"));
+  box.append(controls, node("p", weeklyBoard ? "Jobs logged since Monday, "+data.weekStart+" (UTC)." : "All approved deliveries, including historical jobs."), stats);
+  for (const [index,d] of drivers.entries()) {
+    const row = node("div", undefined, "row");
+    const info = node("div");
+    info.append(node("strong", (index+1)+". "+d.name), node("p", number(d.jobs)+" jobs · "+number(d.meters/1000)+" km", "sub"));
+    row.append(info, node("strong", number(Math.floor(d.meters/1000))+" pts"));
+    box.append(row);
+  }
+}
 function inputField(label, name, type = "text") {
   const field = node("label", label),
     input = node(type === "textarea" ? "textarea" : "input");
@@ -373,7 +411,7 @@ function fleetJobs(container) {
   container.append(box);
 }
 function render() {
-  const pages = { Overview: overview, "Log a job": manual, Tracker: tracker };
+  const pages = { Overview: overview, Leaderboard: standings, "Log a job": manual, Tracker: tracker };
   if (data.user.role === "admin") pages["Admin review"] = reviews;
   if (data.user.role === "admin") pages["Fleet jobs"] = fleetJobs;
   if (!pages[page]) page = "Overview";
