@@ -345,9 +345,29 @@ function reviews(container) {
   }
   container.append(columns);
 }
+function fleetJobs(container) {
+  const box = panel("Fleet jobs");
+  if (!data.fleetJobs.length) box.append(node("p", "No fleet jobs logged yet."));
+  for (const job of data.fleetJobs) {
+    const row = node("div", undefined, "row");
+    const info = node("div");
+    const route = job.origin + " → " + job.destination;
+    info.append(node("strong", job.name + " · " + route),
+      node("p", [job.cargo, number(job.km) + " km", job.source, job.status, "#" + job.id].join(" · "), "sub"));
+    row.append(info, button("Delete job", async () => {
+      if (!confirm("Delete job #" + job.id + " for " + job.name + " (" + route + ")? Any points from this job will be removed.")) return;
+      await request("delete-job", { id: job.id });
+      await refresh();
+      notice("Job deleted. Fleet standings updated.");
+    }));
+    box.append(row);
+  }
+  container.append(box);
+}
 function render() {
   const pages = { Overview: overview, "Log a job": manual, Tracker: tracker };
   if (data.user.role === "admin") pages["Admin review"] = reviews;
+  if (data.user.role === "admin") pages["Fleet jobs"] = fleetJobs;
   if (!pages[page]) page = "Overview";
   const nav = $("#nav"),
     container = $("#content");

@@ -219,6 +219,14 @@ const server = http.createServer(async (req, res) => {
       );
       return reply({ ok: true });
     }
+    if (route === "POST /api/delete-job") {
+      if (user.role !== "admin") fail(403, "Admin required.");
+      if (!Number.isSafeInteger(data.id) || data.id < 1) fail(400, "Invalid job.");
+      // Retain the event ID so a delayed tracker retry cannot restore this job.
+      if (!run("UPDATE jobs SET status='deleted' WHERE id=? AND status!='deleted'", data.id).changes)
+        fail(404, "Job no longer exists.");
+      return reply({ ok: true });
+    }
     if (route === "POST /api/review") {
       if (user.role !== "admin") fail(403, "Admin required.");
       const table = { job: "jobs", user: "users" }[data.kind];
@@ -245,7 +253,7 @@ const server = http.createServer(async (req, res) => {
       const { points } = leaderboard.find((row) => row.id === user.id);
       const next = ranks.find(([threshold]) => threshold > points);
       const jobs = all(
-        "SELECT id,origin,destination,cargo,meters/1000.0 km,status,source FROM jobs WHERE uid=? ORDER BY id DESC",
+        "SELECT id,origin,destination,cargo,meters/1000.0 km,status,source FROM jobs WHERE uid=? AND status!='deleted' ORDER BY id DESC",
         user.id,
       );
       const admin = user.role === "admin";
@@ -256,6 +264,7 @@ const server = http.createServer(async (req, res) => {
         nextRank: next ? { name: next[1], points: next[0] } : null,
         jobs,
         leaderboard,
+        fleetJobs: admin ? all("SELECT j.id,u.name,origin,destination,cargo,meters/1000.0 km,source,j.status FROM jobs j JOIN users u ON u.id=j.uid WHERE j.status!='deleted' ORDER BY j.id DESC") : [],
         pendingUsers: admin
           ? all("SELECT id,name FROM users WHERE status='pending'")
           : [],

@@ -85,6 +85,17 @@ test("membership, manual review, telemetry retries and promotions", async (t) =>
   for (let i = 0; i < 2; i++)
     assert.equal((await api("tracked", delivery, "", token)).status, 200);
   assert.equal((await dashboard(driver)).points, 2000);
+  const { fleetJobs } = await dashboard(admin);
+  assert.equal((await dashboard(driver)).fleetJobs.length, 0);
+  for (const job of fleetJobs) {
+    assert.equal((await api("delete-job", { id: job.id }, driver)).status, 403);
+    assert.equal((await api("delete-job", { id: job.id }, admin)).status, 200);
+  }
+  await api("tracked", delivery, "", token);
+  const corrected = await dashboard(driver);
+  assert.equal(corrected.jobs.length, 0);
+  assert.equal(corrected.points, 0);
+  assert.equal(corrected.rank, "Recruit");
   await api("token", {}, driver);
   assert.equal((await api("tracked", delivery, "", token)).status, 401);
   await api("manual", job, driver);
@@ -94,7 +105,7 @@ test("membership, manual review, telemetry retries and promotions", async (t) =>
     { id: second.id, kind: "job", status: "rejected" },
     admin,
   );
-  assert.equal((await dashboard(driver)).points, 2000);
+  assert.equal((await dashboard(driver)).points, 0);
   await api("logout", {}, driver);
   assert.equal((await api("dashboard", null, driver)).status, 401);
 });

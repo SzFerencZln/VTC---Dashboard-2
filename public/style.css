@@ -1,11 +1,11 @@
 :root {
   color-scheme: dark;
-  --bg: #111717;
-  --card: #1a2222;
-  --line: #364241;
+  --bg: #191512;
+  --card: #241e19;
+  --line: #4d4036;
   --ink: #f4f4ed;
   --muted: #acb9b6;
-  --lime: #d3fc50;
+  --orange: #ffa24d;
   font:
     100%/1.5 "Inter",
     "Segoe UI",
@@ -45,7 +45,7 @@ header {
   display: block;
   background: repeating-linear-gradient(
     110deg,
-    var(--lime) 0 6px,
+    var(--orange) 0 6px,
     transparent 6px 9px
   );
   transform: skew(-10deg);
@@ -82,7 +82,7 @@ main {
   align-items: flex-end;
   padding: clamp(1.7rem, 4vw, 4rem);
   background:
-    linear-gradient(0deg, #071212ee, transparent 68%),
+    linear-gradient(0deg, #1b0e05ee, transparent 68%),
     url("/road.jpg") 51% center/cover;
 }
 .cover h1,
@@ -108,7 +108,7 @@ main {
     700 0.83rem/1.4 "Courier New",
     monospace;
   letter-spacing: 0.15em;
-  color: var(--lime);
+  color: var(--orange);
 }
 .access {
   padding: clamp(1.5rem, 4.6vw, 4.6rem);
@@ -191,19 +191,19 @@ button:disabled {
   cursor: wait;
 }
 .primary {
-  background: var(--lime);
-  border-color: var(--lime);
-  color: #182006;
+  background: var(--orange);
+  border-color: var(--orange);
+  color: #261306;
   font-weight: 750;
 }
 .primary:hover {
-  background: #e2ff86;
+  background: #ffbb77;
 }
 a {
-  color: var(--lime);
+  color: var(--orange);
 }
 :focus-visible {
-  outline: 3px solid #95dafa;
+  outline: 3px solid #ffc38e;
   outline-offset: 3px;
 }
 .titlebar,
@@ -235,7 +235,7 @@ nav button {
   padding: 0.9rem;
 }
 nav [aria-current="page"] {
-  border-color: var(--lime);
+  border-color: var(--orange);
   color: var(--ink);
 }
 .stats,
@@ -303,7 +303,7 @@ nav [aria-current="page"] {
   text-transform: capitalize;
 }
 .approved {
-  color: #d3fc50;
+  color: #ffa24d;
 }
 .pending {
   color: #ffd590;
@@ -312,7 +312,7 @@ nav [aria-current="page"] {
   color: #ffb6a8;
 }
 #notice:not(:empty) {
-  border-left: 3px solid var(--lime);
+  border-left: 3px solid var(--orange);
   padding: 0.6rem 1rem;
   background: var(--card);
   color: var(--ink);
