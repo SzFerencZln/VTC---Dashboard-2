@@ -4,7 +4,7 @@ A self-hosted TruckersMP fleet dashboard and Windows delivery tracker for ETS2 a
 
 ## Start the dashboard
 
-Install Node.js 24 or later and run `npm start` in this directory. Open **http://127.0.0.1:3000**. There are no npm dependencies.
+Install Node.js 24 or later and run `npm start` in this directory. Open **http://127.0.0.1:47821**. Use this same URL when pairing a tracker on the server PC. There are no npm dependencies.
 
 Sign in as **admin** with the generated password in **data/admin-password.txt**. Alternatively, set **VTC_ADMIN_PASSWORD** (12+ characters) before starting with a new database. The admin is created server-side; the first public registration never becomes an admin. Keep the data directory private and outside any web server's static root.
 

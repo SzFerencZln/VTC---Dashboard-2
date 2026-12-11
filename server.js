@@ -285,7 +285,7 @@ const server = http.createServer(async (req, res) => {
   }
 });
 server.listen(
-  Number(process.env.PORT || 3000),
+  Number(process.env.PORT || 47821),
   process.env.HOST || "127.0.0.1",
   () => console.log("Dispatch listening on port " + server.address().port),
 );
