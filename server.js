@@ -1,113 +1,282 @@
-import http from 'node:http';
-import { randomBytes, createHash, scryptSync, timingSafeEqual } from 'node:crypto';
-import { DatabaseSync } from 'node:sqlite';
-import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
-import path from 'node:path';
+import http from "node:http";
+import {
+  randomBytes,
+  createHash,
+  scryptSync,
+  timingSafeEqual,
+} from "node:crypto";
+import { DatabaseSync } from "node:sqlite";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import path from "node:path";
 
-const dir = process.env.VTC_DATA || path.join(import.meta.dirname, 'data');
-mkdirSync(dir, {recursive:true});
-const db = new DatabaseSync(path.join(dir, 'dispatch.sqlite'));
+const dir = process.env.VTC_DATA || path.join(import.meta.dirname, "data");
+mkdirSync(dir, { recursive: true });
+const db = new DatabaseSync(path.join(dir, "dispatch.sqlite"));
 db.exec(`PRAGMA journal_mode=WAL;
 CREATE TABLE IF NOT EXISTS users(id INTEGER PRIMARY KEY,name TEXT UNIQUE COLLATE NOCASE,password TEXT NOT NULL,role TEXT NOT NULL,status TEXT NOT NULL,token TEXT UNIQUE);
 CREATE TABLE IF NOT EXISTS sessions(hash TEXT PRIMARY KEY,uid INTEGER NOT NULL,expires INTEGER NOT NULL);
 CREATE TABLE IF NOT EXISTS jobs(id INTEGER PRIMARY KEY,uid INTEGER NOT NULL,origin TEXT,destination TEXT,cargo TEXT,meters INTEGER,evidence TEXT,source TEXT,status TEXT,event TEXT,UNIQUE(uid,event));`);
-const get = (sql,...args) => db.prepare(sql).get(...args);
-const all = (sql,...args) => db.prepare(sql).all(...args);
-const run = (sql,...args) => db.prepare(sql).run(...args);
-const secret = () => randomBytes(32).toString('base64url');
-const hash = value => createHash('sha256').update(value).digest('hex');
-function passwordHash(password,salt=randomBytes(16).toString('hex')) {
-  return salt+':'+scryptSync(password,salt,32).toString('hex');
+const get = (sql, ...args) => db.prepare(sql).get(...args);
+const all = (sql, ...args) => db.prepare(sql).all(...args);
+const run = (sql, ...args) => db.prepare(sql).run(...args);
+const secret = () => randomBytes(32).toString("base64url");
+const hash = (value) => createHash("sha256").update(value).digest("hex");
+function passwordHash(password, salt = randomBytes(16).toString("hex")) {
+  return salt + ":" + scryptSync(password, salt, 32).toString("hex");
 }
 if (!get("SELECT id FROM users WHERE role='admin'")) {
   const password = process.env.VTC_ADMIN_PASSWORD || secret();
-  if(password.length < 12) throw Error('Use an admin password of at least 12 characters.');
-  if(!process.env.VTC_ADMIN_PASSWORD) writeFileSync(path.join(dir,'admin-password.txt'),password,{mode:0o600,flag:'wx'});
-  run("INSERT INTO users(name,password,role,status) VALUES('admin',?,'admin','approved')",passwordHash(password));
+  if (password.length < 12)
+    throw Error("Use an admin password of at least 12 characters.");
+  if (!process.env.VTC_ADMIN_PASSWORD)
+    writeFileSync(path.join(dir, "admin-password.txt"), password, {
+      mode: 0o600,
+      flag: "wx",
+    });
+  run(
+    "INSERT INTO users(name,password,role,status) VALUES('admin',?,'admin','approved')",
+    passwordHash(password),
+  );
 }
-const ranks = [[0,'Recruit'],[1000,'Driver'],[5000,'Senior Driver'],[15000,'Fleet Captain'],[50000,'Roadmaster']];
-const rank = points => ranks.findLast(([threshold])=>points>=threshold)[1];
-function fail(status,message){ throw Object.assign(new Error(message),{status}); }
-function field(value,max=100){
-  if(typeof value !== 'string' || !value.trim() || value.trim().length>max) fail(400,'Missing or invalid text field.');
+const ranks = [
+  [0, "Recruit"],
+  [1000, "Driver"],
+  [5000, "Senior Driver"],
+  [15000, "Fleet Captain"],
+  [50000, "Roadmaster"],
+];
+const rank = (points) =>
+  ranks.findLast(([threshold]) => points >= threshold)[1];
+function fail(status, message) {
+  throw Object.assign(new Error(message), { status });
+}
+function field(value, max = 100) {
+  if (typeof value !== "string" || !value.trim() || value.trim().length > max)
+    fail(400, "Missing or invalid text field.");
   return value.trim();
 }
-async function body(req){
-  if(!req.headers['content-type']?.startsWith('application/json')) fail(415,'JSON required.');
-  let buf='';
-  for await (const chunk of req){ buf+=chunk; if(Buffer.byteLength(buf)>16384) fail(413,'Request too large.'); }
-  try {const obj=JSON.parse(buf); if(obj && typeof obj==='object' && !Array.isArray(obj)) return obj;} catch {}
-  fail(400,'Invalid JSON object.');
+async function body(req) {
+  if (!req.headers["content-type"]?.startsWith("application/json"))
+    fail(415, "JSON required.");
+  let buf = "";
+  req.setEncoding("utf8");
+  for await (const chunk of req) {
+    buf += chunk;
+    if (Buffer.byteLength(buf) > 16384) fail(413, "Request too large.");
+  }
+  try {
+    const obj = JSON.parse(buf);
+    if (obj && typeof obj === "object" && !Array.isArray(obj)) return obj;
+  } catch {}
+  fail(400, "Invalid JSON object.");
 }
-const staticFiles = new Map([['/',['public/index.html','text/html']],['/tracker-guide',['tracker/README.md','text/plain']]]);
+const staticFiles = new Map([
+  ["/", ["public/index.html", "text/html"]],
+  ["/road.jpg", ["public/road.jpg", "image/jpeg"]],
+  ["/tracker-guide", ["tracker/README.md", "text/plain"]],
+  ["/tracker.zip", ["public/tracker.zip", "application/zip"]],
+]);
 const attempts = new Map();
-const server = http.createServer(async(req,res)=>{
-  const url = new URL(req.url,'http://localhost').pathname;
-  const reply=(obj,status=200)=>{res.writeHead(status,{'Content-Type':'application/json','Cache-Control':'no-store'});res.end(JSON.stringify(obj));};
-  res.setHeader('X-Content-Type-Options','nosniff');
-  try{
-    if(req.method==='GET' && !url.startsWith('/api/')){
-      const asset=staticFiles.get(url) || (/^\/[\w-]+\.(css|js)$/.test(url) && ['public'+url,url.endsWith('.js')?'text/javascript':'text/css']);
-      if(!asset) fail(404,'Not found.');
-      let bytes;try{bytes=readFileSync(path.join(import.meta.dirname,asset[0]));}catch{fail(404,'Not found.');}
-      res.writeHead(200,{'Content-Type':asset[1]+'; charset=utf-8'});return res.end(bytes);
+const server = http.createServer(async (req, res) => {
+  const reply = (obj, status = 200) => {
+    res.writeHead(status, {
+      "Content-Type": "application/json",
+      "Cache-Control": "no-store",
+    });
+    res.end(JSON.stringify(obj));
+  };
+  res.setHeader("X-Content-Type-Options", "nosniff");
+  try {
+    let url;
+    try {
+      url = new URL(req.url, "http://localhost").pathname;
+    } catch {
+      fail(400, "Invalid request URL.");
     }
-    const data=req.method==='POST'?await body(req):{};
-    const route=req.method+' '+url;
-    if(route==='POST /api/login' || route==='POST /api/register'){
-      const name=field(data.name,50), password=data.password;
-      if(typeof password!=='string'|| password.length>256) fail(400,'Invalid password.');
-      const key=req.socket.remoteAddress, now=Date.now();
-      const bucket=attempts.get(key);
-      if(!bucket || bucket.until<=now) attempts.set(key,{count:0,until:now+60000});
-      if(++attempts.get(key).count>30) fail(429,'Too many attempts. Try again in a minute.');
-      if(url.endsWith('/register')){
-        if(password.length<8) fail(400,'Use at least 8 characters.');
-        if(get('SELECT id FROM users WHERE name=?',name)) fail(409,'Name unavailable.');
-        run("INSERT INTO users(name,password,role,status) VALUES(?,?,'driver','pending')",name,passwordHash(password));return reply({status:'pending'},201);
+    if (req.method === "GET" && !url.startsWith("/api/")) {
+      const asset =
+        staticFiles.get(url) ||
+        (/^\/[\w-]+\.(css|js)$/.test(url) && [
+          "public" + url,
+          url.endsWith(".js") ? "text/javascript" : "text/css",
+        ]);
+      if (!asset) fail(404, "Not found.");
+      let bytes;
+      try {
+        bytes = readFileSync(path.join(import.meta.dirname, asset[0]));
+      } catch {
+        fail(404, "Not found.");
       }
-      const u=get('SELECT * FROM users WHERE name=?',name);
-      if(!u || !timingSafeEqual(Buffer.from(u.password),Buffer.from(passwordHash(password,u.password.split(':')[0])))) fail(401,'Incorrect name or password.');
-      if(u.status!=='approved') fail(403,'Registration '+u.status+'.');
-      const token=secret();
-      run('DELETE FROM sessions WHERE expires<=?',now);
-      run('INSERT INTO sessions VALUES(?,?,?)',hash(token),u.id,now+604800000);
-      res.setHeader('Set-Cookie','vtc='+token+'; HttpOnly; SameSite=Strict; Path=/; Max-Age=604800'+(process.env.VTC_HTTPS==='1'?'; Secure':''));
-      return reply({ok:true});
+      res.writeHead(200, { "Content-Type": asset[1] + "; charset=utf-8" });
+      return res.end(bytes);
     }
-    const cookie=/(?:^|;\s*)vtc=([\w-]+)/.exec(req.headers.cookie || '')?.[1] || '';
-    const tracked=route==='POST /api/tracked';
-    const user=tracked?get("SELECT * FROM users WHERE token=? AND status='approved'",hash(/^Bearer ([\w-]+)$/.exec(req.headers.authorization || '')?.[1] || '')):
-      get("SELECT u.* FROM users u JOIN sessions s ON s.uid=u.id WHERE s.hash=? AND s.expires>? AND u.status='approved'",hash(cookie),Date.now());
-    if(!user) fail(401,'Sign in required.');
-    if(route==='POST /api/logout'){run('DELETE FROM sessions WHERE hash=?',hash(cookie));res.setHeader('Set-Cookie','vtc=; Path=/; Max-Age=0; HttpOnly; SameSite=Strict');return reply({ok:true});}
-    if(route==='POST /api/token'){const token=secret();run('UPDATE users SET token=? WHERE id=?',hash(token),user.id);return reply({token});}
-    if(route==='POST /api/manual'||tracked){
-      const origin=field(data.origin), destination=field(data.destination), cargo=field(data.cargo);
-      const meters=Math.round(data.km*1000);
-      if(typeof data.km!=='number'|| !Number.isSafeInteger(meters)|| meters<1||meters>100000000) fail(400,'Invalid distance.');
-      const event=tracked?field(data.event,200):null;
-      run('INSERT INTO jobs(uid,origin,destination,cargo,meters,evidence,source,status,event) VALUES(?,?,?,?,?,?,?,?,?) ON CONFLICT(uid,event) DO NOTHING',
-        user.id,origin,destination,cargo,meters,tracked?'':field(data.evidence,1000),tracked?'tracker':'manual',tracked?'approved':'pending',event);
-      return reply({ok:true});
+    const data = req.method === "POST" ? await body(req) : {};
+    const route = req.method + " " + url;
+    if (route === "POST /api/login" || route === "POST /api/register") {
+      const name = field(data.name, 50),
+        password = data.password;
+      if (typeof password !== "string" || password.length > 256)
+        fail(400, "Invalid password.");
+      const key = req.socket.remoteAddress,
+        now = Date.now();
+      const bucket = attempts.get(key);
+      if (!bucket || bucket.until <= now)
+        attempts.set(key, { count: 0, until: now + 60000 });
+      if (++attempts.get(key).count > 30)
+        fail(429, "Too many attempts. Try again in a minute.");
+      if (url.endsWith("/register")) {
+        if (password.length < 8) fail(400, "Use at least 8 characters.");
+        if (get("SELECT id FROM users WHERE name=?", name))
+          fail(409, "Name unavailable.");
+        run(
+          "INSERT INTO users(name,password,role,status) VALUES(?,?,'driver','pending')",
+          name,
+          passwordHash(password),
+        );
+        return reply({ status: "pending" }, 201);
+      }
+      const u = get("SELECT * FROM users WHERE name=?", name);
+      if (
+        !u ||
+        !timingSafeEqual(
+          Buffer.from(u.password),
+          Buffer.from(passwordHash(password, u.password.split(":")[0])),
+        )
+      )
+        fail(401, "Incorrect name or password.");
+      if (u.status !== "approved") fail(403, "Registration " + u.status + ".");
+      const token = secret();
+      run("DELETE FROM sessions WHERE expires<=?", now);
+      run(
+        "INSERT INTO sessions VALUES(?,?,?)",
+        hash(token),
+        u.id,
+        now + 604800000,
+      );
+      res.setHeader(
+        "Set-Cookie",
+        "vtc=" +
+          token +
+          "; HttpOnly; SameSite=Strict; Path=/; Max-Age=604800" +
+          (process.env.VTC_HTTPS === "1" ? "; Secure" : ""),
+      );
+      return reply({ ok: true });
     }
-    if(route==='POST /api/review'){
-      if(user.role!=='admin') fail(403,'Admin required.');
-      const table={job:'jobs',user:'users'}[data.kind];
-      if(!['jobs','users'].includes(table)||!['approved','rejected'].includes(data.status)||!Number.isSafeInteger(data.id)) fail(400,'Invalid review.');
-      if(!run("UPDATE "+table+" SET status=? WHERE id=? AND status='pending'",data.status,data.id).changes) fail(409,'No longer pending.');
-      return reply({ok:true});
+    const cookie =
+      /(?:^|;\s*)vtc=([\w-]+)/.exec(req.headers.cookie || "")?.[1] || "";
+    const tracked = route === "POST /api/tracked";
+    const user = tracked
+      ? get(
+          "SELECT * FROM users WHERE token=? AND status='approved'",
+          hash(
+            /^Bearer ([\w-]+)$/.exec(req.headers.authorization || "")?.[1] ||
+              "",
+          ),
+        )
+      : get(
+          "SELECT u.* FROM users u JOIN sessions s ON s.uid=u.id WHERE s.hash=? AND s.expires>? AND u.status='approved'",
+          hash(cookie),
+          Date.now(),
+        );
+    if (!user) fail(401, "Sign in required.");
+    if (route === "POST /api/logout") {
+      run("DELETE FROM sessions WHERE hash=?", hash(cookie));
+      res.setHeader(
+        "Set-Cookie",
+        "vtc=; Path=/; Max-Age=0; HttpOnly; SameSite=Strict",
+      );
+      return reply({ ok: true });
     }
-    if(route==='GET /api/dashboard'){
-      const leaderboard=all(`SELECT u.id,u.name,CAST(COALESCE(SUM(j.meters),0)/1000 AS INTEGER) points FROM users u LEFT JOIN jobs j ON j.uid=u.id AND j.status='approved' WHERE u.status='approved' GROUP BY u.id ORDER BY points DESC,u.name`).map(row=>({...row,rank:rank(row.points)}));
-      const {points}=leaderboard.find(row=>row.id===user.id);
-      const next=ranks.find(([threshold])=>threshold>points);
-      const jobs=all('SELECT id,origin,destination,cargo,meters/1000.0 km,status,source FROM jobs WHERE uid=? ORDER BY id DESC',user.id);
-      const admin=user.role==='admin';
-      return reply({user:{id:user.id,name:user.name,role:user.role},points,rank:rank(points),nextRank:next?{name:next[1],points:next[0]}:null,jobs,leaderboard,pendingUsers:admin?all("SELECT id,name FROM users WHERE status='pending'"):[],
-        pendingJobs:admin?all("SELECT j.id,u.name,origin,destination,cargo,meters/1000.0 km,evidence FROM jobs j JOIN users u ON u.id=j.uid WHERE j.status='pending'"):[]});
+    if (route === "POST /api/token") {
+      const token = secret();
+      run("UPDATE users SET token=? WHERE id=?", hash(token), user.id);
+      return reply({ token });
     }
-    fail(404,'Not found.');
-  }catch(err){if(!err.status) console.error(err.message);reply({error:err.status?err.message:'Server error.'},err.status || 500);}
+    if (route === "POST /api/manual" || tracked) {
+      const origin = field(data.origin),
+        destination = field(data.destination),
+        cargo = field(data.cargo);
+      const meters = Math.round(data.km * 1000);
+      if (
+        typeof data.km !== "number" ||
+        !Number.isSafeInteger(meters) ||
+        meters < 1 ||
+        meters > 100000000
+      )
+        fail(400, "Invalid distance.");
+      const event = tracked ? field(data.event, 200) : null;
+      run(
+        "INSERT INTO jobs(uid,origin,destination,cargo,meters,evidence,source,status,event) VALUES(?,?,?,?,?,?,?,?,?) ON CONFLICT(uid,event) DO NOTHING",
+        user.id,
+        origin,
+        destination,
+        cargo,
+        meters,
+        tracked ? "" : field(data.evidence, 1000),
+        tracked ? "tracker" : "manual",
+        tracked ? "approved" : "pending",
+        event,
+      );
+      return reply({ ok: true });
+    }
+    if (route === "POST /api/review") {
+      if (user.role !== "admin") fail(403, "Admin required.");
+      const table = { job: "jobs", user: "users" }[data.kind];
+      if (
+        !["jobs", "users"].includes(table) ||
+        !["approved", "rejected"].includes(data.status) ||
+        !Number.isSafeInteger(data.id)
+      )
+        fail(400, "Invalid review.");
+      if (
+        !run(
+          "UPDATE " + table + " SET status=? WHERE id=? AND status='pending'",
+          data.status,
+          data.id,
+        ).changes
+      )
+        fail(409, "No longer pending.");
+      return reply({ ok: true });
+    }
+    if (route === "GET /api/dashboard") {
+      const leaderboard = all(
+        `SELECT u.id,u.name,CAST(COALESCE(SUM(j.meters),0)/1000 AS INTEGER) points FROM users u LEFT JOIN jobs j ON j.uid=u.id AND j.status='approved' WHERE u.status='approved' GROUP BY u.id ORDER BY points DESC,u.name`,
+      ).map((row) => ({ ...row, rank: rank(row.points) }));
+      const { points } = leaderboard.find((row) => row.id === user.id);
+      const next = ranks.find(([threshold]) => threshold > points);
+      const jobs = all(
+        "SELECT id,origin,destination,cargo,meters/1000.0 km,status,source FROM jobs WHERE uid=? ORDER BY id DESC",
+        user.id,
+      );
+      const admin = user.role === "admin";
+      return reply({
+        user: { id: user.id, name: user.name, role: user.role },
+        points,
+        rank: rank(points),
+        nextRank: next ? { name: next[1], points: next[0] } : null,
+        jobs,
+        leaderboard,
+        pendingUsers: admin
+          ? all("SELECT id,name FROM users WHERE status='pending'")
+          : [],
+        pendingJobs: admin
+          ? all(
+              "SELECT j.id,u.name,origin,destination,cargo,meters/1000.0 km,evidence FROM jobs j JOIN users u ON u.id=j.uid WHERE j.status='pending'",
+            )
+          : [],
+      });
+    }
+    fail(404, "Not found.");
+  } catch (err) {
+    if (!err.status) console.error(err.message);
+    reply(
+      { error: err.status ? err.message : "Server error." },
+      err.status || 500,
+    );
+  }
 });
-server.listen(Number(process.env.PORT || 3000),process.env.HOST || '127.0.0.1',()=>console.log('Dispatch listening on port '+server.address().port));
+server.listen(
+  Number(process.env.PORT || 3000),
+  process.env.HOST || "127.0.0.1",
+  () => console.log("Dispatch listening on port " + server.address().port),
+);

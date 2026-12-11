@@ -1,0 +1,78 @@
+﻿param([string]$ProfilePath = (Join-Path $env:LOCALAPPDATA 'VTC Dispatch'))
+$ErrorActionPreference = 'Stop'
+. "$PSScriptRoot/Jobs.ps1"
+Add-Type -AssemblyName System.Net.Http
+$mutex = New-Object Threading.Mutex($false,'Local\VTCDispatchDriverTracker')
+try { $owned = $mutex.WaitOne(0) } catch [Threading.AbandonedMutexException] { $owned = $true }
+if (!$owned) { return }
+try {
+    $config = Get-Content -LiteralPath "$ProfilePath/config.json" -Raw | ConvertFrom-Json
+    $statePath = Join-Path $ProfilePath 'deliveries.json'
+    $state = [pscustomobject]@{ active = $null; queue = @() }
+    if (Test-Path -LiteralPath $statePath) { $state = Get-Content -LiteralPath $statePath -Raw | ConvertFrom-Json }
+    $client = [Net.Http.HttpClient]::new()
+    $client.Timeout = [TimeSpan]::FromSeconds(10)
+    $protectedToken = ConvertTo-SecureString $config.token
+    $credential = New-Object Management.Automation.PSCredential('tracker',$protectedToken)
+    $client.DefaultRequestHeaders.Authorization = [Net.Http.Headers.AuthenticationHeaderValue]::new('Bearer',$credential.GetNetworkCredential().Password)
+    $endpoint = $config.dashboard.TrimEnd('/') + '/api/tracked'
+    $nextSend = [datetime]::MinValue
+    $sending = $null
+    $pluginStatus = $null
+    while ($true) {
+        $game = Get-Process -Name eurotrucks2,amtrucks -ErrorAction SilentlyContinue | Select-Object -First 1
+        if ($game) {
+            $map = $view = $null
+            try {
+                $map = [IO.MemoryMappedFiles.MemoryMappedFile]::OpenExisting('Local\SCSTelemetry',[IO.MemoryMappedFiles.MemoryMappedFileRights]::Read)
+                $view = $map.CreateViewAccessor(0,4400,[IO.MemoryMappedFiles.MemoryMappedFileAccess]::Read)
+                $bytes = New-Object byte[] 4400
+                $null = $view.ReadArray(0,$bytes,0,$bytes.Length)
+                $revision = [BitConverter]::ToUInt32($bytes,40)
+                $currentStatus = if ($revision -eq 12) { "Connected: telemetry revision 12." } else { "Incompatible telemetry revision $revision; revision 12 is required." }
+                if ($currentStatus -ne $pluginStatus) {
+                    $pluginStatus = $currentStatus
+                    [IO.File]::WriteAllText("$ProfilePath/plugin-status.txt","$(Get-Date): $pluginStatus")
+                }
+                $frame = Read-GameFrame $bytes
+                if ($frame -and (Update-Job $state $frame "$($game.Id):$($game.StartTime.Ticks)")) {
+                    Save-TrackerState $state $statePath
+                }
+            } catch [IO.FileNotFoundException] {
+                if ($pluginStatus -ne "Waiting for telemetry") {
+                    $pluginStatus = "Waiting for telemetry"
+                    [IO.File]::WriteAllText("$ProfilePath/plugin-status.txt","$(Get-Date): $pluginStatus. Check the game SDK prompt and plugin installation.")
+                }
+            } finally {
+                if ($view) { $view.Dispose() }
+                if ($map) { $map.Dispose() }
+            }
+        }
+        if ($sending -and $sending.IsCompleted) {
+            try {
+                $response = $sending.GetAwaiter().GetResult()
+                if ($response.IsSuccessStatusCode) {
+                    $state.queue = @($state.queue | Select-Object -Skip 1)
+                    Save-TrackerState $state $statePath
+                    $nextSend = [datetime]::MinValue
+                } else {
+                    [IO.File]::WriteAllText("$ProfilePath/upload-status.txt","Upload returned HTTP $([int]$response.StatusCode) at $(Get-Date). Delivery retained.")
+                }
+                $response.Dispose()
+            } catch [Net.Http.HttpRequestException] {
+                # The durable queue will retry when the dashboard is reachable.
+            } catch [OperationCanceledException] {
+                # Request timeout.
+            } finally { $content.Dispose(); $sending = $null }
+        }
+        if (!$sending -and $state.queue.Count -and [datetime]::UtcNow -ge $nextSend) {
+            $content = [Net.Http.StringContent]::new(($state.queue[0] | ConvertTo-Json),[Text.Encoding]::UTF8,'application/json')
+            $sending = $client.PostAsync($endpoint,$content)
+            $nextSend = [datetime]::UtcNow.AddSeconds(15)
+        }
+        if ($game) { Start-Sleep -Milliseconds 400 } else { Start-Sleep -Seconds 2 }
+    }
+} finally {
+    $mutex.ReleaseMutex()
+    $mutex.Dispose()
+}

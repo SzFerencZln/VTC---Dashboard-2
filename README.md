@@ -1,0 +1,22 @@
+# Haulmark VTC Dispatch
+
+A self-hosted TruckersMP fleet dashboard and Windows delivery tracker for ETS2 and ATS.
+
+## Start the dashboard
+
+Install Node.js 24 or later and run `npm start` in this directory. Open **http://127.0.0.1:3000**. There are no npm dependencies.
+
+Sign in as **admin** with the generated password in **data/admin-password.txt**. Alternatively, set **VTC_ADMIN_PASSWORD** (12+ characters) before starting with a new database. The admin is created server-side; the first public registration never becomes an admin. Keep the data directory private and outside any web server's static root.
+
+To share with other drivers, run the server on an always-on host behind an HTTPS reverse proxy. Forward the public hostname to the local listener, set **VTC_HTTPS=1** for secure cookies, and give drivers the HTTPS address. **HOST**, **PORT**, and **VTC_DATA** override the bind address, port and persistent database directory. Stop the service before copying the whole data directory for a consistent backup.
+
+## Fleet workflow
+
+1. Drivers register and wait for an admin to approve their application. Admins can reject applications instead.
+2. Approved drivers can submit a manual job with its route, cargo, kilometres and evidence. Only approved jobs count. An admin can compare the evidence with the delivery receipt before accepting or rejecting the entry.
+3. Drivers can instead generate a personal token from the dashboard, download the Windows tracker and follow the [installation guide](tracker/README.md). Rotating a token invalidates its predecessor. Use a separate Windows user profile per driver.
+4. Each full kilometre across approved jobs earns one point. Rank thresholds are Recruit (0), Driver (1,000), Senior Driver (5,000), Fleet Captain (15,000), and Roadmaster (50,000).
+
+The tracker uses game telemetry, not a TruckersMP server attestation. Approval and retry protection prevent unreviewed manual entries and duplicate uploads; neither proves that a modified client is honest.
+
+Run `npm test` to check registration, authorization, approvals, points, rank changes, token rotation, and delivery retry handling.

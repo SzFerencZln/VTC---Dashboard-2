@@ -1,0 +1,67 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <meta name="theme-color" content="#111717" />
+    <title>Haulmark | VTC Dashboard</title>
+    <link rel="stylesheet" href="/style.css" />
+    <script defer src="/app.js"></script>
+  </head>
+  <body>
+    <header>
+      <div class="brand">
+        <i aria-hidden="true"></i>HAULMARK<span>/ VTC</span>
+      </div>
+      <div id="account"></div>
+    </header>
+    <main>
+      <section id="auth" class="auth">
+        <div class="cover">
+          <div class="cover-title">
+            <span class="overline">TRUCKERSMP VTC</span>
+            <h1>
+              Driver<br />
+              dashboard.
+            </h1>
+          </div>
+          <small>Euro Truck Simulator 2 · SCS Software</small>
+        </div>
+        <div class="access">
+          <div class="switch">
+            <button id="login-tab" aria-pressed="true">Sign in</button
+            ><button id="register-tab" aria-pressed="false">Register</button>
+          </div>
+          <h2 id="auth-heading">Driver sign-in</h2>
+          <p id="auth-help">Sign in to track deliveries and view your rank.</p>
+          <form id="auth-form">
+            <label
+              >Username<input
+                name="name"
+                autocomplete="username"
+                required /></label
+            ><label
+              >Password<input
+                name="password"
+                type="password"
+                autocomplete="current-password"
+                required /></label
+            ><button class="primary" id="auth-submit">Sign in</button>
+          </form>
+        </div>
+      </section>
+      <section id="dashboard" hidden>
+        <div class="titlebar">
+          <div>
+            <span class="overline">DRIVER OPERATIONS</span>
+            <h1>Dispatch board.</h1>
+          </div>
+          <button id="refresh">Refresh</button>
+        </div>
+        <nav aria-label="Dashboard sections" id="nav"></nav>
+        <div id="content"></div>
+      </section>
+      <p id="notice" role="status" aria-live="polite"></p>
+    </main>
+  </body>
+</html>

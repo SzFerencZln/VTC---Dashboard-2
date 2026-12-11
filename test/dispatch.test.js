@@ -1,0 +1,100 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { spawn } from "node:child_process";
+import { once } from "node:events";
+import { mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import path from "node:path";
+
+test("membership, manual review, telemetry retries and promotions", async (t) => {
+  const dir = await mkdtemp(path.join(tmpdir(), "dispatch-test-"));
+  const password = "temporary-test-password";
+  const child = spawn(process.execPath, ["server.js"], {
+    env: {
+      ...process.env,
+      VTC_ADMIN_PASSWORD: password,
+      VTC_DATA: dir,
+      PORT: "0",
+      HOST: "127.0.0.1",
+    },
+    stdio: ["ignore", "pipe", "inherit"],
+  });
+  t.after(async () => {
+    const stopped = once(child, "exit");
+    child.kill();
+    await stopped;
+    await rm(dir, { recursive: true, force: true });
+  });
+  const [message] = await once(child.stdout, "data");
+  const port = /port (\d+)/.exec(message)[1];
+  const api = (route, data, cookie = "", token = "") =>
+    fetch("http://127.0.0.1:" + port + "/api/" + route, {
+      method: data ? "POST" : "GET",
+      headers: {
+        "Content-Type": "application/json",
+        cookie,
+        authorization: "Bearer " + token,
+      },
+      body: data ? JSON.stringify(data) : undefined,
+    });
+  async function login(name) {
+    const res = await api("login", { name, password });
+    assert.equal(res.status, 200);
+    return res.headers.get("set-cookie").split(";")[0];
+  }
+  const dashboard = async (cookie) =>
+    (await api("dashboard", null, cookie)).json();
+  const admin = await login("admin");
+  assert.equal(
+    (await api("register", { name: "Hauler", password, role: "admin" })).status,
+    201,
+  );
+  assert.equal((await api("login", { name: "Hauler", password })).status, 403);
+  const [pending] = (await dashboard(admin)).pendingUsers;
+  assert.equal(
+    (
+      await api(
+        "review",
+        { kind: "user", id: pending.id, status: "approved" },
+        admin,
+      )
+    ).status,
+    200,
+  );
+  const driver = await login("Hauler");
+  const job = {
+    origin: "Paris",
+    destination: "Berlin",
+    cargo: "Steel",
+    km: 1000,
+    evidence: "Delivery receipt A",
+  };
+  await api("manual", { ...job, status: "approved" }, driver);
+  assert.equal((await dashboard(driver)).points, 0);
+  const [{ id }] = (await dashboard(admin)).pendingJobs;
+  const review = { id, kind: "job", status: "approved" };
+  assert.equal((await api("review", review, driver)).status, 403);
+  assert.equal((await api("review", review, admin)).status, 200);
+  assert.equal((await api("review", review, admin)).status, 409);
+  const promoted = await dashboard(driver);
+  assert.equal(promoted.points, 1000);
+  assert.equal(promoted.rank, "Driver");
+  const { token } = await (await api("token", {}, driver)).json();
+  const delivery = { ...job, event: "delivery-1" };
+  assert.equal((await api("tracked", delivery, driver)).status, 401);
+  for (let i = 0; i < 2; i++)
+    assert.equal((await api("tracked", delivery, "", token)).status, 200);
+  assert.equal((await dashboard(driver)).points, 2000);
+  await api("token", {}, driver);
+  assert.equal((await api("tracked", delivery, "", token)).status, 401);
+  await api("manual", job, driver);
+  const [second] = (await dashboard(admin)).pendingJobs;
+  await api(
+    "review",
+    { id: second.id, kind: "job", status: "rejected" },
+    admin,
+  );
+  assert.equal((await dashboard(driver)).points, 2000);
+  await api("logout", {}, driver);
+  assert.equal((await api("dashboard", null, driver)).status, 401);
+});

@@ -1,0 +1,370 @@
+const $ = (selector) => document.querySelector(selector);
+const number = (value) =>
+  Number(value).toLocaleString(undefined, { maximumFractionDigits: 3 });
+let data,
+  page = "Overview",
+  mode = "login";
+function node(tag, text, cls) {
+  const item = document.createElement(tag);
+  if (text !== undefined) item.textContent = text;
+  if (cls) item.className = cls;
+  return item;
+}
+function button(label, handler, cls) {
+  const item = node("button", label, cls);
+  item.type = "button";
+  item.onclick = () => perform(item, handler);
+  return item;
+}
+function notice(message = "") {
+  $("#notice").textContent = message;
+}
+async function perform(control, action) {
+  control.disabled = true;
+  notice();
+  try {
+    await action();
+  } catch (error) {
+    notice(error.message);
+  } finally {
+    control.disabled = false;
+  }
+}
+async function request(path, body) {
+  const options =
+    body === undefined
+      ? {}
+      : {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(body),
+        };
+  const response = await fetch("/api/" + path, {
+    ...options,
+    cache: "no-store",
+  });
+  const answer = await response.json();
+  if (!response.ok) {
+    if (response.status === 401 && data) showAuth();
+    const error = new Error(
+      answer.error || "Request failed. Please try again.",
+    );
+    error.status = response.status;
+    throw error;
+  }
+  return answer;
+}
+function selectMode(value) {
+  mode = value;
+  const registering = value === "register";
+  $("#login-tab").setAttribute("aria-pressed", !registering);
+  $("#register-tab").setAttribute("aria-pressed", registering);
+  $("#auth-heading").textContent = registering
+    ? "Join the fleet"
+    : "Driver sign-in";
+  $("#auth-help").textContent = registering
+    ? "An administrator reviews each registration before you can sign in."
+    : "Sign in to track deliveries and view your rank.";
+  $("#auth-submit").textContent = registering
+    ? "Request registration"
+    : "Sign in";
+  $("#auth-form").elements.password.autocomplete = registering
+    ? "new-password"
+    : "current-password";
+  notice();
+}
+function showAuth() {
+  data = null;
+  page = "Overview";
+  $("#content").replaceChildren();
+  $("#nav").replaceChildren();
+  $("#account").replaceChildren();
+  $("#dashboard").hidden = true;
+  $("#auth").hidden = false;
+  selectMode("login");
+}
+$("#login-tab").onclick = () => selectMode("login");
+$("#register-tab").onclick = () => selectMode("register");
+$("#auth-form").onsubmit = (event) => {
+  event.preventDefault();
+  const form = event.target;
+  const registering = mode === "register";
+  perform($("#auth-submit"), async () => {
+    await request(mode, Object.fromEntries(new FormData(form)));
+    form.elements.password.value = "";
+    if (registering) {
+      selectMode("login");
+      notice(
+        "Registration submitted. You can sign in once an administrator approves you.",
+      );
+    } else await refresh();
+  });
+};
+async function refresh() {
+  data = await request("dashboard");
+  $("#auth").hidden = true;
+  $("#dashboard").hidden = false;
+  $("#account").replaceChildren(
+    node("strong", data.user.name),
+    button("Sign out", async () => {
+      await request("logout", {});
+      showAuth();
+    }),
+  );
+  render();
+}
+$("#refresh").onclick = () => perform($("#refresh"), refresh);
+function panel(title, cls = "") {
+  const box = node("section", undefined, "panel " + cls);
+  box.append(node("h2", title));
+  return box;
+}
+function metric(label, value, note) {
+  const box = node("div", undefined, "panel");
+  box.append(
+    node("span", label, "sub"),
+    node("div", value, "metric"),
+    node("span", note, "sub"),
+  );
+  return box;
+}
+function history(list) {
+  const box = panel("Job history");
+  if (!list.length)
+    box.append(
+      node(
+        "p",
+        "No jobs logged yet. Connect the tracker or submit a manual job.",
+      ),
+    );
+  for (const job of list) {
+    const row = node("div", undefined, "row"),
+      info = node("div");
+    info.append(
+      node("strong", job.origin + " → " + job.destination),
+      node(
+        "p",
+        job.cargo + " · " + number(job.km) + " km · " + job.source,
+        "sub",
+      ),
+    );
+    row.append(info, node("span", job.status, "tag " + job.status));
+    box.append(row);
+  }
+  return box;
+}
+function overview(container) {
+  const stats = node("div", undefined, "stats");
+  stats.append(
+    metric(
+      "Driver points",
+      number(data.points),
+      "1 approved kilometre = 1 point",
+    ),
+    metric(
+      "Current rank",
+      data.rank,
+      data.nextRank
+        ? number(data.nextRank.points - data.points) +
+            " points to " +
+            data.nextRank.name
+        : "Highest rank achieved",
+    ),
+    metric(
+      "Approved jobs",
+      number(data.jobs.filter((job) => job.status === "approved").length),
+      "Tracked and reviewed deliveries",
+    ),
+  );
+  const columns = node("div", undefined, "columns"),
+    fleet = panel("Fleet leaderboard");
+  for (const [i, driver] of data.leaderboard.entries()) {
+    const row = node("div", undefined, "row"),
+      info = node("div");
+    info.append(
+      node("strong", i + 1 + ". " + driver.name),
+      node("p", driver.rank, "sub"),
+    );
+    row.append(info, node("strong", number(driver.points) + " pts"));
+    fleet.append(row);
+  }
+  columns.append(history(data.jobs), fleet);
+  container.append(stats, columns);
+}
+function inputField(label, name, type = "text") {
+  const field = node("label", label),
+    input = node(type === "textarea" ? "textarea" : "input");
+  if (type !== "textarea") input.type = type;
+  if (type === "number") {
+    input.min = "0.001";
+    input.step = "any";
+  }
+  input.name = name;
+  input.required = true;
+  field.append(input);
+  return field;
+}
+function manual(container) {
+  const box = panel("Manual job log", "form-panel");
+  box.append(
+    node(
+      "p",
+      "Manual jobs earn points only after an administrator approves the delivery.",
+    ),
+  );
+  const form = node("form"),
+    fields = node("div", undefined, "fields");
+  fields.append(
+    inputField("Departure city", "origin"),
+    inputField("Arrival city", "destination"),
+    inputField("Cargo", "cargo"),
+    inputField("Distance driven (km)", "km", "number"),
+  );
+  const submit = node("button", "Submit for review", "primary");
+  form.append(
+    fields,
+    inputField(
+      "Delivery evidence (screenshot link or details)",
+      "evidence",
+      "textarea",
+    ),
+    submit,
+  );
+  form.onsubmit = (e) => {
+    e.preventDefault();
+    perform(submit, async () => {
+      const job = Object.fromEntries(new FormData(form));
+      job.km = Number(job.km);
+      await request("manual", job);
+      page = "Overview";
+      await refresh();
+      notice("Job submitted for admin review.");
+    });
+  };
+  box.append(form);
+  container.append(box);
+}
+function tracker(container) {
+  const box = panel("Connect your tracker", "tracker-help"),
+    steps = node("ol");
+  steps.append(
+    node("li", "Generate a personal tracker key for this driver."),
+    node(
+      "li",
+      "Follow the Windows setup guide on the computer where you play.",
+    ),
+    node(
+      "li",
+      "Launch the game normally. The installed tracker records completed deliveries automatically.",
+    ),
+  );
+  const guide = node("a", "Windows setup guide");
+  guide.href = "/tracker-guide";
+  const download = node("a", "Download tracker");
+  download.href = "/tracker.zip";
+  download.download = "tracker.zip";
+  const actions = node("div", undefined, "actions"),
+    output = node("div");
+  actions.append(
+    button(
+      "Generate tracker key",
+      async () => {
+        if (
+          !confirm(
+            "Generate a new key? This replaces any previous tracker key for your account.",
+          )
+        )
+          return;
+        const result = await request("token", {});
+        const label = node("label", "Your personal tracker key"),
+          key = node("input");
+        key.id = "token-value";
+        key.readOnly = true;
+        key.value = result.token;
+        label.append(key);
+        output.replaceChildren(
+          label,
+          button("Copy key", async () => {
+            key.select();
+            if (navigator.clipboard) {
+              await navigator.clipboard.writeText(key.value);
+              notice("Key copied.");
+            } else notice("Press Ctrl+C to copy the selected key.");
+          }),
+        );
+      },
+      "primary",
+    ),
+    download,
+    guide,
+  );
+  box.append(steps, actions, output);
+  container.append(box);
+}
+function reviews(container) {
+  const columns = node("div", undefined, "columns");
+  for (const [kind, title, items] of [
+    ["job", "Manual jobs", data.pendingJobs],
+    ["user", "Registrations", data.pendingUsers],
+  ]) {
+    const box = panel(title);
+    if (!items.length) box.append(node("p", "Nothing awaiting review."));
+    for (const item of items) {
+      const row = node("div", undefined, "row"),
+        info = node("div"),
+        actions = node("div", undefined, "actions");
+      info.append(node("strong", item.name));
+      if (kind === "job")
+        info.append(
+          node(
+            "p",
+            item.origin +
+              " → " +
+              item.destination +
+              " · " +
+              number(item.km) +
+              " km",
+          ),
+          node("p", item.cargo),
+          node("p", "Evidence: " + item.evidence, "sub"),
+        );
+      for (const status of ["approved", "rejected"])
+        actions.append(
+          button(status === "approved" ? "Approve" : "Reject", async () => {
+            await request("review", { kind, id: item.id, status });
+            await refresh();
+            notice(
+              (kind === "job" ? "Job" : "Registration") + " " + status + ".",
+            );
+          }),
+        );
+      row.append(info, actions);
+      box.append(row);
+    }
+    columns.append(box);
+  }
+  container.append(columns);
+}
+function render() {
+  const pages = { Overview: overview, "Log a job": manual, Tracker: tracker };
+  if (data.user.role === "admin") pages["Admin review"] = reviews;
+  if (!pages[page]) page = "Overview";
+  const nav = $("#nav"),
+    container = $("#content");
+  nav.replaceChildren();
+  container.replaceChildren();
+  for (const name of Object.keys(pages)) {
+    const link = button(name, () => {
+      page = name;
+      render();
+      $("#nav [aria-current=page]").focus();
+    });
+    if (name === page) link.setAttribute("aria-current", "page");
+    nav.append(link);
+  }
+  pages[page](container);
+}
+refresh().catch((error) => {
+  showAuth();
+  if (error.status !== 401) notice(error.message);
+});
