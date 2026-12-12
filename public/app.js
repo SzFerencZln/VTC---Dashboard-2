@@ -148,6 +148,8 @@ window.addEventListener("pageshow", checkExpiry);
 function showAuth() {
   fleetPage = 1;
   fleetSize = 25;
+  boardPage = 1;
+  boardSize = 0;
   settingsSection = "password";
   restoreResetForm();
   clearTimeout(expiryTimer);
@@ -335,7 +337,20 @@ function overview(container) {
   columns.append(history(data.jobs), fleet);
   container.append(stats, columns);
 }
-let weeklyBoard = false, boardMetric = "points";
+function pageControls(current,pages,go) {
+  const controls = node("div",undefined,"fleet-pager");
+  const prev = button("Previous",()=>go(current-1));
+  const next = button("Next",()=>go(current+1));
+  prev.disabled = current<=1;
+  next.disabled = current>=pages;
+  const jump = node("select");
+  jump.setAttribute("aria-label","Go to page");
+  for (let n=1;n<=pages;n++) jump.add(new Option("Page "+n+" of "+pages,n,false,n===current));
+  jump.onchange = ()=>go(Number(jump.value));
+  controls.append(prev,jump,next);
+  return controls;
+}
+let weeklyBoard = false, boardMetric = "points", boardPage = 1, boardSize = 0;
 function standings(container) {
   const box = panel("Fleet leaderboard");
   container.append(box);
@@ -346,6 +361,7 @@ function standings(container) {
     for (const [value,title] of options) {
       const control = button(title,()=>{
         set(value);
+        boardPage = 1;
         render();
         $("#content [aria-label='"+label+"'] [aria-pressed=true]").focus({preventScroll:true});
       });
@@ -377,7 +393,34 @@ function standings(container) {
   const period = weeklyBoard ? "Since Monday, "+data.weekStart+" (UTC)" : "All time";
   const headings = {points:"Overall points",jobs:"Completed jobs",free:"Freeroam points"};
   box.append(filters,node("p",period+" · Approved records only","sub"),stats,node("h3",headings[boardMetric]));
-  for (const [index,d] of drivers.entries()) {
+  const size = boardSize || Math.max(1,drivers.length);
+  const pages = Math.max(1,Math.ceil(drivers.length/size));
+  boardPage = Math.min(boardPage,pages);
+  const offset = (boardPage-1)*size;
+  const visible = drivers.slice(offset,offset+size);
+  function go(page) {
+    boardPage = page;
+    render();
+    const toolbar = $("#content .fleet-toolbar");
+    toolbar.scrollIntoView({block:"nearest"});
+    (toolbar.querySelector(".fleet-pager select") || toolbar.querySelector("select")).focus({preventScroll:true});
+  }
+  const toolbar = node("div",undefined,"fleet-toolbar");
+  const label = node("label","Drivers per page");
+  const limit = node("select");
+  for (const n of [0,25,50,100]) limit.add(new Option(n || "All",n,false,n===boardSize));
+  limit.onchange = () => {
+    boardSize = Number(limit.value);
+    go(1);
+    $("#content .fleet-toolbar label select").focus({preventScroll:true});
+  };
+  label.append(limit);
+  const summary = node("span",drivers.length ? (offset+1)+"–"+(offset+visible.length)+" of "+number(drivers.length)+" drivers" : "No drivers yet.","sub");
+  summary.setAttribute("role","status");
+  toolbar.append(label,summary);
+  if (pages>1) toolbar.append(pageControls(boardPage,pages,go));
+  box.append(toolbar);
+  for (const [index,d] of visible.entries()) {
     const row = node("div",undefined,"row board-driver");
     const info = node("div");
     const details = {
@@ -386,10 +429,11 @@ function standings(container) {
       free:km(d.free)+(d.free+d.delivered ? " · "+number(Math.round(100*d.free/(d.free+d.delivered)))+"% of driving distance" : "")
     };
     const score = {points:number(d.points)+" pts",jobs:number(d.jobs)+(d.jobs===1?" job":" jobs"),free:number(d.freePoints)+" pts"};
-    info.append(node("strong",(index+1)+". "+d.name),node("p",details[boardMetric],"sub"));
+    info.append(node("strong",(offset+index+1)+". "+d.name),node("p",details[boardMetric],"sub"));
     row.append(info,node("strong",score[boardMetric]));
     box.append(row);
   }
+  if (pages>1) box.append(pageControls(boardPage,pages,go));
 }
 function inputField(label, name, type = "text") {
   const field = node("label", label),
@@ -577,19 +621,7 @@ function fleetJobs(container) {
       const {jobs,total,pages} = result;
       fleetPage = result.page;
       fleetSize = result.size;
-      function pager() {
-        const controls = node("div",undefined,"fleet-pager");
-        const prev = button("Previous",()=>load(fleetPage-1,fleetSize,true));
-        const next = button("Next",()=>load(fleetPage+1,fleetSize,true));
-        prev.disabled = fleetPage<=1;
-        next.disabled = fleetPage>=pages;
-        const jump = node("select");
-        jump.setAttribute("aria-label","Go to page");
-        for (let n=1;n<=pages;n++) jump.add(new Option("Page "+n+" of "+pages,n,false,n===fleetPage));
-        jump.onchange = ()=>load(Number(jump.value),fleetSize,true);
-        controls.append(prev,jump,next);
-        return controls;
-      }
+      const pager = ()=>pageControls(fleetPage,pages,n=>load(n,fleetSize,true));
       const toolbar = node("div",undefined,"fleet-toolbar");
       const label = node("label","Jobs per page");
       const limit = node("select");
