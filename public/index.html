@@ -17,6 +17,14 @@
       <div id="account"></div>
     </header>
     <main>
+      <aside id="cookie-notice" aria-labelledby="cookie-title" hidden>
+        <div>
+          <h2 id="cookie-title">How we use cookies</h2>
+          <p>We use one essential cookie (<code>vtc</code>) to keep you signed in during your browser session. Choose “Stay logged in” to keep it for 7 days. Signing out clears it.</p>
+          <p>We don’t use advertising or analytics cookies. “Got it” saves this acknowledgment in this browser’s local storage until you clear it.</p>
+        </div>
+        <button type="button" class="primary" id="cookie-confirm">Got it</button>
+      </aside>
       <section id="auth" class="auth">
         <div class="cover">
           <div class="cover-title">
@@ -76,6 +84,7 @@
         <div id="content"></div>
       </section>
       <p id="notice" role="status" aria-live="polite"></p>
+      <footer><button type="button" id="cookie-info" aria-controls="cookie-notice">Cookie information</button></footer>
     </main>
   </body>
 </html>

@@ -1,4 +1,36 @@
 const $ = (selector) => document.querySelector(selector);
+function setupCookieNotice() {
+  const key = "norrfood.cookieNotice.v1";
+  const banner = $("#cookie-notice");
+  const confirmButton = $("#cookie-confirm");
+  const info = $("#cookie-info");
+  let reopened = false;
+  function show(visible) {
+    banner.hidden = !visible;
+    info.setAttribute("aria-expanded", String(visible));
+  }
+  try {
+    show(localStorage.getItem(key) !== "seen");
+  } catch {
+    show(true);
+  }
+  info.onclick = () => {
+    reopened = true;
+    show(true);
+    banner.scrollIntoView({ block: "start" });
+    confirmButton.focus({ preventScroll: true });
+  };
+  confirmButton.onclick = () => {
+    try {
+      localStorage.setItem(key, "seen");
+    } catch {
+      // Storage may be blocked. Dismiss for this page only.
+    }
+    show(false);
+    if (reopened) info.focus();
+  };
+}
+setupCookieNotice();
 const number = (value) =>
   Number(value).toLocaleString(undefined, { maximumFractionDigits: 3 });
 let data,

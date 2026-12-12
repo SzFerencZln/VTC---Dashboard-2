@@ -76,6 +76,32 @@ main {
   width: min(90%, 1250px);
   margin: clamp(2rem, 6vw, 5rem) auto;
 }
+#cookie-notice {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 1rem;
+  padding: 1.25rem;
+  margin-bottom: 1.5rem;
+  border: 1px solid var(--line);
+  border-left: 4px solid var(--orange);
+  border-radius: .75rem;
+  background: var(--card);
+  scroll-margin-top: 1rem;
+}
+#cookie-notice div { flex: 1 1 32rem; }
+#cookie-notice h2 { font-size: 1.1rem; margin: 0; }
+#cookie-notice p { margin: .35rem 0 0; color: var(--muted); font-size: .92rem; }
+#cookie-info {
+  margin-top: 1rem;
+  padding-inline: 0;
+  background: transparent;
+  border: none;
+  color: var(--muted);
+  text-decoration: underline;
+  text-underline-offset: .25rem;
+}
+#cookie-info:hover { color: var(--orange); }
 .auth {
   display: grid;
   grid-template-columns: 1.35fr 1fr;
