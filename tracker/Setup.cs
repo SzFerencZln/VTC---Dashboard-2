@@ -23,28 +23,42 @@ class Setup : Form {
         Text = "NorrFood Express | Tracker setup";
         Font = new Font("Segoe UI", 10);
         StartPosition = FormStartPosition.CenterScreen;
-        ClientSize = new Size(480, 310);
+        ClientSize = new Size(480, 482);
         FormBorderStyle = FormBorderStyle.FixedDialog;
         MaximizeBox = false;
         var title = new Label { Text = "Connect your tracker", Font = new Font("Segoe UI", 16, FontStyle.Bold) };
-        var help = new Label { Text = "Close your game and paste the private code from Tracker. Setup installs telemetry and starts the tracker at Windows sign-in." };
+        var help = new Label { Text = "Close your game and paste your private pairing code below.\n\nInstall adds a telemetry plugin and starts the tracker at Windows sign-in. It sends in-game routes, cargo and distance to your paired dashboard, including free driving and single-player sessions. Offline records retry automatically. For manual logging, close setup." };
+        var privacy = new LinkLabel { Text = "Tracker privacy and removal instructions" };
+        privacy.LinkClicked += delegate {
+            Process.Start(new ProcessStartInfo("https://norrfood-express.com/legal#tracker") { UseShellExecute = true });
+        };
         title.SetBounds(22,16,430,38);
-        help.SetBounds(22,60,436,60);
-        code.SetBounds(22,125,436,30);
-        browse.SetBounds(22,165,260,40);
-        install.SetBounds(294,165,164,40);
-        status.SetBounds(22,218,436,82);
-        Controls.AddRange(new Control[]{title,help,code,browse,install,status});
+        help.SetBounds(22,60,436,157);
+        privacy.SetBounds(22,220,436,28);
+        code.SetBounds(22,253,436,30);
+        var consent = new CheckBox { Text = "I agree to automatic collection and upload of my game activity as described above." };
+        consent.SetBounds(22,286,436,46);
+        browse.SetBounds(22,337,260,40);
+        install.SetBounds(294,337,164,40);
+        status.SetBounds(22,390,436,82);
+        install.Enabled = false;
+        consent.CheckedChanged += delegate { install.Enabled = consent.Checked && code.Enabled; };
+        Controls.AddRange(new Control[]{title,help,privacy,code,consent,browse,install,status});
         browse.Click += delegate {
             using (var picker = new FolderBrowserDialog()) {
                 if (picker.ShowDialog() == DialogResult.OK) status.Text = folder = picker.SelectedPath;
             }
         };
-        install.Click += Install;
+        install.Click += async delegate {
+            if (!consent.Checked) return;
+            consent.Enabled = false;
+            try { await Install(); }
+            finally { if (!IsDisposed) consent.Enabled = true; }
+        };
         AcceptButton = install;
     }
 
-    async void Install(object sender, EventArgs args) {
+    async Task Install() {
         string[] pair = code.Text.Trim().Split('#');
         Uri address;
         if (pair.Length != 2 || !Uri.TryCreate(pair[0], UriKind.Absolute, out address)

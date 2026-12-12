@@ -86,6 +86,8 @@ export async function dispatch({
     if (++attempts.get(key).count > 30)
       fail(429, "Too many attempts. Try again in a minute.");
     if (applying || route === "POST /api/register") {
+      if (data.termsVersion !== "2026-12-12")
+        fail(400, "Please refresh and accept the current Terms of Service before submitting.");
       const application = applying ? JSON.stringify({
         profile: field(data.profile, 100),
         experience: field(data.experience, 1000),
@@ -108,11 +110,13 @@ export async function dispatch({
       if (await get("SELECT id FROM users WHERE name=?", name))
         fail(409, "Name unavailable.");
       await run(
-        "INSERT INTO users(name,email,password,role,status,driver_application) VALUES(?,?,?,'driver','pending',?)",
+        "INSERT INTO users(name,email,password,role,status,driver_application,terms_version,terms_accepted_at) VALUES(?,?,?,'driver','pending',?,?,?)",
         name,
         email,
         await passwordHash(password),
         application,
+        data.termsVersion,
+        now,
       );
       void deliverConfirmations();
       return reply({ status: "pending", mailConfigured: Boolean(smtp) }, 201);

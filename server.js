@@ -18,6 +18,10 @@ CREATE TABLE IF NOT EXISTS jobs(id INTEGER PRIMARY KEY,uid INTEGER NOT NULL,orig
 const get = (sql, ...args) => db.prepare(sql).get(...args);
 const all = (sql, ...args) => db.prepare(sql).all(...args);
 const run = (sql, ...args) => db.prepare(sql).run(...args);
+for (const [column, type] of [["terms_version", "TEXT"], ["terms_accepted_at", "INTEGER"]]) {
+  if (!all("PRAGMA table_info(users)").some(item => item.name === column))
+    db.exec("ALTER TABLE users ADD COLUMN " + column + " " + type);
+}
 if (!all("PRAGMA table_info(users)").some(column => column.name === "driver_application")) {
   db.exec("ALTER TABLE users ADD COLUMN driver_application TEXT");
 }
@@ -178,6 +182,7 @@ async function body(req) {
 }
 const staticFiles = new Map([
   ["/", ["public/index.html", "text/html"]],
+  ["/legal", ["public/legal.html", "text/html"]],
   ["/road.jpg", ["public/road.jpg", "image/jpeg"]],
   ["/tracker-guide", ["tracker/README.md", "text/plain"]],
   ["/tracker.zip", ["public/tracker.zip", "application/zip"]],

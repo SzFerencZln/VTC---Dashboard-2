@@ -1,6 +1,11 @@
 ﻿param([string]$Dashboard,[string[]]$GameDirectory)
 $ErrorActionPreference = 'Stop'
 $setupMode = $Dashboard -eq 'DesktopSetup'
+if (!$setupMode) {
+    Write-Host 'This optional tracker starts at Windows sign-in and uploads routes, cargo and distances including single-player and free driving. Offline records retry automatically.'
+    Write-Host 'https://norrfood-express.com/legal#tracker'
+    if ((Read-Host 'Install tracker? Type YES to continue') -ne 'YES') { return }
+}
 if ($setupMode) {
     $Dashboard = [Console]::ReadLine()
     $key = [Console]::ReadLine()

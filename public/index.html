@@ -20,7 +20,7 @@
       <aside id="cookie-notice" aria-labelledby="cookie-title" hidden>
         <div>
           <h2 id="cookie-title">How we use cookies</h2>
-          <p>We use one essential cookie (<code>vtc</code>) to keep you signed in during your browser session. Choose “Stay logged in” to keep it for 7 days. Signing out clears it.</p>
+          <p>We use a sign-in cookie (<code>vtc</code>) during your browser session. Choose “Stay logged in” to keep it for 7 days. Signing out clears it. <a href="/legal#cookies">Cookie Policy</a></p>
           <p>We don’t use advertising or analytics cookies. “Got it” saves this acknowledgment in this browser’s local storage until you clear it.</p>
         </div>
         <button type="button" class="primary" id="cookie-confirm">Got it</button>
@@ -66,7 +66,11 @@
             </fieldset>
             <label class="team-toggle" id="stay-field">
               <input type="checkbox" name="stayLoggedIn" autocomplete="off" />
-              Stay logged in for 7 days
+              Stay logged in for 7 days using a cookie
+            </label>
+            <label class="team-toggle" id="terms-field" hidden>
+              <input type="checkbox" name="termsVersion" value="2026-12-12" required disabled autocomplete="off" />
+              <span>I agree to the <a href="/legal#terms" target="_blank" rel="noopener">Terms of Service</a> and have read the <a href="/legal#privacy" target="_blank" rel="noopener">Privacy Policy</a>.</span>
             </label>
             <button class="primary" id="auth-submit">Sign in</button>
           </form>
@@ -84,7 +88,14 @@
         <div id="content"></div>
       </section>
       <p id="notice" role="status" aria-live="polite"></p>
-      <footer><button type="button" id="cookie-info" aria-controls="cookie-notice">Cookie information</button></footer>
+      <footer class="legal-links">
+        <a href="/legal#privacy">Privacy Policy</a>
+        <a href="/legal#terms">Terms of Service</a>
+        <a href="/legal#cookies">Cookie Policy</a>
+        <a href="/legal#tracker">Tracker privacy</a>
+        <a href="/legal#contact">Contact</a>
+        <button type="button" id="cookie-info" aria-controls="cookie-notice">Cookie information</button>
+      </footer>
     </main>
   </body>
 </html>

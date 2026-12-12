@@ -102,6 +102,27 @@ main {
   text-underline-offset: .25rem;
 }
 #cookie-info:hover { color: var(--orange); }
+.legal-links {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: .75rem 1.25rem;
+  margin: 2rem 0;
+  padding-top: 1.25rem;
+  border-top: 1px solid var(--line);
+  font-size: .92rem;
+}
+.legal-links #cookie-info { margin: 0; padding: 0; font: inherit; }
+.legal-links a, .policies a { text-underline-offset: .2em; }
+.policies { max-width: 52rem; overflow-wrap: anywhere; }
+.policies h1 { margin: .25rem 0; font-size: clamp(2rem, 5vw, 3rem); }
+.policies .panel { margin-bottom: 1.5rem; scroll-margin-top: 1rem; }
+.policies .panel:target { border-color: var(--orange); }
+.policies .panel h3 { margin-top: 1.65rem; }
+.policies p, .policies li { line-height: 1.65; color: #ded8d2; }
+.policies li + li { margin-top: .75rem; }
+.policies code { color: var(--orange); }
+#terms-field input { flex-shrink: 0; }
 .auth {
   display: grid;
   grid-template-columns: 1.35fr 1fr;

@@ -93,6 +93,10 @@ function selectMode(value) {
   mode = value;
   const applying = value === "driver-application";
   const registering = value !== "login";
+  $("#terms-field").hidden = !registering;
+  const terms = $("#auth-form").elements.termsVersion;
+  terms.disabled = !registering;
+  terms.checked = false;
   $("#driver-fields").hidden = !applying;
   $("#driver-fields").disabled = !applying;
   $("#apply-tab").setAttribute("aria-pressed", applying);
@@ -412,7 +416,11 @@ function tracker(container) {
     ),
     guide,
   );
-  box.append(steps, actions, output);
+  const disclosure = node("p", "Optional Windows tracker. Starts at Windows sign-in and uploads deliveries and free driving distance, including single-player sessions. You can log deliveries manually instead. ");
+  const privacy = node("a", "Tracker privacy and removal instructions");
+  privacy.href = "/legal#tracker";
+  disclosure.append(privacy);
+  box.append(disclosure, steps, actions, output);
   container.append(box);
 }
 function reviews(container) {

@@ -63,15 +63,24 @@ test("membership, manual review, telemetry retries and promotions", async (t) =>
   assert.equal((await api("dashboard", null, persistent)).status, 401);
   const admin = await login("admin");
   const email = "hauler@gmail.com";
+  const termsVersion = "2026-12-12";
+  const legal = await fetch("http://127.0.0.1:" + port + "/legal");
+  assert.equal(legal.status, 200);
+  const policy = await legal.text();
+  for (const id of ["privacy","terms","cookies","tracker","contact"])
+    assert.ok(policy.includes('id="' + id + '"'));
+  assert.ok(policy.includes(termsVersion));
+  assert.equal((await api("register", {name:"Hauler",email,password})).status,400);
+  assert.equal((await api("register", {name:"Hauler",email,password,termsVersion:"old"})).status,400);
   for (const invalid of [undefined, "driver@example.com", "driver@gmail.com.fake"]) {
-    assert.equal((await api("register", { name: "Hauler", email: invalid, password })).status, 400);
+    assert.equal((await api("register", { name: "Hauler", email: invalid, password, termsVersion })).status, 400);
   }
   assert.equal(
-    (await api("register", { name: "Hauler", email, password, role: "admin" })).status,
+    (await api("register", { name: "Hauler", email, password, role: "admin", termsVersion })).status,
     201,
   );
   assert.equal((await api("login", { email, password })).status, 403);
-  assert.equal((await api("register", { name: "Other", email: email.toUpperCase(), password })).status, 409);
+  assert.equal((await api("register", { name: "Other", email: email.toUpperCase(), password, termsVersion })).status, 409);
   const [pending] = (await dashboard(admin)).pendingUsers;
   assert.equal(
     (
@@ -165,6 +174,10 @@ test("membership, manual review, telemetry retries and promotions", async (t) =>
   assert.equal((await api("apply",application,driver)).status,200);
   assert.equal((await dashboard(admin)).recruitment[0].applicants[0].name,"Hauler");
   const db = new DatabaseSync(path.join(dir,"dispatch.sqlite"));
+  const accepted = db.prepare("SELECT terms_version,terms_accepted_at FROM users WHERE email=?").get(email);
+  assert.equal(accepted.terms_version,termsVersion);
+  assert.ok(accepted.terms_accepted_at >= start && accepted.terms_accepted_at <= Date.now());
+  assert.equal(db.prepare("SELECT terms_version FROM users WHERE role='admin'").get().terms_version,null);
   assert.equal(db.prepare("SELECT count(*) AS n FROM registration_mail").get().n,1);
   db.exec("UPDATE recruitment SET closes=1");
   db.close();
@@ -206,8 +219,9 @@ test("membership, manual review, telemetry retries and promotions", async (t) =>
   assert.equal((await dashboard(admin)).recruitment[0].applicants[0].status,"accepted");
   assert.equal((await api("team",{...decision,team:"CC",action:"assign"},admin)).status,200);
   assert.equal((await dashboard(driver)).recruitment[1].application,"accepted");
-  const applicant = {name:"NewDriver",email:"newdriver@gmail.com",password,
+  const applicant = {name:"NewDriver",email:"newdriver@gmail.com",password,termsVersion,
     profile:"NewDriverTMP",experience:"First VTC",motivation:"Convoys",availability:"Weekends"};
+  assert.equal((await api("driver-application",{...applicant,termsVersion:null})).status,400);
   assert.equal((await api("driver-application",{...applicant,profile:" "})).status,400);
   assert.equal((await api("driver-application",applicant)).status,201);
   assert.equal((await api("login",{email:applicant.email,password})).status,403);

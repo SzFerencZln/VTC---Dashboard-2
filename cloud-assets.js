@@ -4,6 +4,7 @@ import sharp from "sharp";
 await mkdir("dist/assets", { recursive: true });
 for (const name of [
   "index.html",
+  "legal.html",
   "style.css",
   "app.js",
   "NorrFoodSetup.exe",
