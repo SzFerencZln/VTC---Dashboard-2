@@ -233,13 +233,17 @@ test("membership, manual review, telemetry retries and promotions", async (t) =>
   assert.equal((await api("team",{...decision,team:"CC",action:"assign"},admin)).status,200);
   assert.equal((await dashboard(driver)).recruitment[1].application,"accepted");
   const applicant = {name:"NewDriver",email:"newdriver@gmail.com",password,termsVersion,
-    profile:"NewDriverTMP",experience:"First VTC",motivation:"Convoys",availability:"Weekends"};
+    profile:"https://truckersmp.com/user/123456",about:"First VTC",motivation:"Convoys"};
   assert.equal((await api("driver-application",{...applicant,termsVersion:null})).status,400);
   assert.equal((await api("driver-application",{...applicant,profile:" "})).status,400);
-  assert.equal((await api("driver-application",applicant)).status,201);
+  assert.equal((await api("driver-application",{...applicant,profile:"https://example.com/user/123456"})).status,400);
+  assert.equal((await api("driver-application",{...applicant,about:" "})).status,400);
+  assert.equal((await api("driver-application",{...applicant,profile:applicant.profile+"/?source=test"})).status,201);
   assert.equal((await api("login",{email:applicant.email,password})).status,403);
   const [submitted] = (await dashboard(admin)).pendingUsers;
-  assert.equal(JSON.parse(submitted.driver_application).profile,applicant.profile);
+  assert.deepEqual(JSON.parse(submitted.driver_application),{
+    profile:applicant.profile,about:applicant.about,motivation:applicant.motivation,
+  });
   const hr = driver;
   const staffView = await dashboard(hr);
   assert.equal(staffView.staff,true);

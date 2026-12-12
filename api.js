@@ -89,11 +89,13 @@ export async function dispatch({
     if (applying || route === "POST /api/register") {
       if (data.termsVersion !== "2026-12-12")
         fail(400, "Please refresh and accept the current Terms of Service before submitting.");
+      const profile = applying && /^https?:\/\/(?:www\.)?truckersmp\.com\/user\/([1-9]\d{0,15})\/?(?:[?#].*)?$/i.exec(field(data.profile, 500));
+      if (applying && !profile)
+        fail(400, "Enter a TruckersMP profile link like https://truckersmp.com/user/123456.");
       const application = applying ? JSON.stringify({
-        profile: field(data.profile, 100),
-        experience: field(data.experience, 1000),
+        profile: "https://truckersmp.com/user/" + profile[1],
+        about: field(data.about, 1000),
         motivation: field(data.motivation, 1000),
-        availability: field(data.availability, 300),
       }) : null;
       const name = field(data.name, 50);
       const email = field(data.email || "", 254).toLowerCase();

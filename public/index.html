@@ -59,10 +59,9 @@
             >
             <fieldset id="driver-fields" hidden disabled>
               <legend>Driver application</legend>
-              <label>TruckersMP username or ID<input name="profile" maxlength="100" required /></label>
-              <label>Driving experience (beginners welcome)<textarea name="experience" maxlength="1000" required></textarea></label>
+              <label>TruckersMP profile link<input name="profile" type="url" placeholder="https://truckersmp.com/user/123456" maxlength="500" required /></label>
+              <label>Tell us about yourself<textarea name="about" maxlength="1000" required></textarea></label>
               <label>Why do you want to join NorrFood Express?<textarea name="motivation" maxlength="1000" required></textarea></label>
-              <label>Availability and time zone<input name="availability" maxlength="300" required /></label>
             </fieldset>
             <label id="login-factor" hidden>Authenticator or recovery code
               <input name="code" autocomplete="one-time-code" maxlength="32" disabled required />

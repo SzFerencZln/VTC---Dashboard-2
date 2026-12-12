@@ -584,8 +584,18 @@ function reviews(container) {
         info.append(node("p", "Driver application", "overline"));
         const details = node("details", undefined, "driver-answers");
         details.append(node("summary", "View application"));
+        if (item.email) details.append(node("strong","Gmail"),node("p",item.email));
+        if (/^https:\/\/truckersmp\.com\/user\/[1-9]\d*$/.test(answers.profile)) {
+          const link = node("a",answers.profile);
+          link.href = answers.profile;
+          link.target = "_blank";
+          link.rel = "noopener noreferrer";
+          const line = node("p");
+          line.append(link);
+          details.append(node("strong","TruckersMP profile"),line);
+        } else details.append(node("strong","TruckersMP"),node("p",answers.profile));
         for (const [label, answer] of [
-          ["Gmail", item.email], ["TruckersMP", answers.profile],
+          ["Tell us about yourself", answers.about],
           ["Driving experience", answers.experience], ["Why join us?", answers.motivation],
           ["Availability", answers.availability],
         ]) if (answer) details.append(node("strong", label), node("p", answer));
