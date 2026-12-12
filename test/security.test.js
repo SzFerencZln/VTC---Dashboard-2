@@ -5,6 +5,7 @@ import {readFileSync,readdirSync} from "node:fs";
 import {randomBytes,scryptSync} from "node:crypto";
 import {TOTP,Secret} from "otpauth";
 import {dispatch} from "../api.js";
+import {cleanup} from "../privacy.js";
 
 const password = "temporary-test-password";
 const email = "testdriver@gmail.com";
@@ -115,4 +116,81 @@ test("failed login limit persists across addresses",async t=>{
   for(let i=0;i<10;i++)
     assert.equal((await api("login",{...login,password:"bad"},"","test-"+i)).status,401);
   assert.equal((await api("login",login)).status,429);
+});
+
+test("private exports, staff-only decisions, recent password and permanent erasure",async t=>{
+  const {api,get,run}=fixture(t);
+  const admin=(await api("login",login)).session;
+  run("INSERT INTO users(name,email,password,role,status) SELECT 'Driver',?,password,'driver','approved' FROM users",email);
+  const driver=(await api("login",{email,password})).session;
+  const ask=(cookie,action,fields={})=>api("privacy",{action,...fields},cookie);
+  assert.equal((await ask("","list")).status,401);
+  assert.equal((await ask(admin,"erase",{password,confirmation:"DELETE"})).status,403);
+  await api("team",{team:"HR",id:2,action:"assign"},admin);
+  assert.equal((await ask(driver,"admin")).status,403);
+  assert.equal((await ask(driver,"submit",{kind:"Correction",details:"Fix my name"})).status,201);
+  assert.deepEqual((await ask(admin,"list")).body.requests,[]);
+  const {requests,activity}=(await ask(admin,"admin")).body;
+  assert.equal(activity[0].actor,"admin");
+  assert.equal(activity[0].subject,"Driver");
+  const change={id:requests[0].id,updated:requests[0].updated,status:"closed",response:"Done"};
+  assert.equal((await ask(driver,"respond",change)).status,403);
+  assert.equal((await ask(admin,"respond",change)).status,200);
+  assert.equal((await ask(admin,"respond",change)).status,409);
+  assert.equal((await ask(driver,"list")).body.requests[0].response,"Done");
+  run("INSERT INTO jobs(uid,source,status,meters) VALUES(2,'distance','approved',1010),(1,'tracker','approved',9999)");
+  run("INSERT INTO recruitment_messages(team,applicant,sender,message,sent) VALUES('HR',2,1,'For driver',1),('CC',1,1,'Private admin',1)");
+  const tracker=(await api("token",{},driver)).body.token;
+  assert.equal((await ask(driver,"export",{password:"wrong"})).status,403);
+  const file=(await ask(driver,"export",{password,id:1})).body;
+  assert.equal(file.profile.email,email);
+  assert.deepEqual(file.jobs.map(job=>job.meters),[1010]);
+  assert.deepEqual(file.messages.map(m=>m.message),["For driver"]);
+  const json=JSON.stringify(file);
+  for(const secret of [tracker,driver.split("=")[1],get("SELECT password FROM users WHERE id=2").password,"Private admin"])
+    assert.ok(!json.includes(secret));
+  assert.equal((await ask(driver,"erase",{password})).status,403);
+  assert.equal((await ask(driver,"erase",{confirmation:"DELETE",password:"bad"})).status,403);
+  assert.equal((await ask(driver,"erase",{confirmation:"DELETE",password,id:1})).status,200);
+  assert.equal((await ask(driver,"list")).status,401);
+  assert.equal((await ask(admin,"list")).status,200);
+  assert.equal(get("SELECT id FROM users WHERE email=?",email),undefined);
+  assert.equal(get("SELECT token FROM users WHERE id=2").token,null);
+  for(const table of ["sessions","applications","privacy_requests","jobs","registration_mail","auth_codes"])
+    assert.equal(get("SELECT 1 FROM "+table+" WHERE uid=2"),undefined);
+  assert.equal(get("SELECT count(*) n FROM recruitment_messages").n,1);
+  assert.equal(get("SELECT count(*) n FROM jobs").n,1);
+  assert.equal(get("SELECT 1 FROM staff_activity WHERE subject=2"),undefined);
+});
+
+test("scheduled cleanup respects grace periods, open requests, accepted roles and driver history",async t=>{
+  const {run,get}=fixture(t);
+  const day=86400000;
+  const start=Date.now();
+  for(const name of ["keep","removed","held"]) {
+    run("INSERT INTO users(name,role,password,status,driver_application) VALUES(?,'driver','x','pending','{}')",name);
+    run("UPDATE users SET status=? WHERE name=?",name==="keep"?"approved":name==="held"?"rejected":"removed",name);
+  }
+  run("INSERT INTO privacy_requests(uid,kind,details,created,updated) VALUES(4,'Access','Pending',?,?)",start,start);
+  run("INSERT INTO privacy_requests(uid,kind,details,status,created,updated) VALUES(2,'Access','Done','closed',?,?)",start,start);
+  run("INSERT INTO staff_activity(actor,action,recorded) VALUES(1,'Reviewed',?)",start);
+  run("INSERT INTO jobs(uid,status,meters) VALUES(2,'approved',2500)");
+  run("INSERT INTO applications(team,uid,motivation) VALUES('CC',2,'Answer'),('ET',2,'Open')");
+  run("UPDATE applications SET status='accepted' WHERE team='CC'");
+  run("INSERT INTO recruitment_messages(team,applicant,sender,message,sent) VALUES('CC',2,1,'Closed',1),('ET',2,1,'Open',1)");
+  await cleanup(run,start+29*day);
+  assert.equal(get("SELECT status FROM users WHERE id=3").status,"removed");
+  await cleanup(run,start+31*day);
+  assert.equal(get("SELECT status FROM users WHERE id=3").status,"erased");
+  assert.equal(get("SELECT status FROM users WHERE id=4").status,"rejected");
+  assert.equal(get("SELECT motivation FROM applications WHERE team='CC'").motivation,"Answer");
+  await cleanup(run,start+91*day);
+  assert.equal(get("SELECT driver_application FROM users WHERE id=2").driver_application,null);
+  assert.equal(get("SELECT status FROM applications WHERE team='CC'").status,"accepted");
+  assert.equal(get("SELECT motivation FROM applications WHERE team='CC'").motivation,null);
+  assert.equal(get("SELECT message FROM recruitment_messages").message,"Open");
+  assert.equal(get("SELECT count(*) n FROM recruitment_messages").n,1);
+  assert.equal(get("SELECT count(*) n FROM privacy_requests").n,1);
+  assert.equal(get("SELECT count(*) n FROM staff_activity").n,0);
+  assert.equal(get("SELECT meters FROM jobs").meters,2500);
 });

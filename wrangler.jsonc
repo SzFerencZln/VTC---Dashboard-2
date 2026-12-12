@@ -14,5 +14,5 @@
     "database_name": "norrfood-express",
     "database_id": "7e42eccb-2297-4476-9166-6fd1876ab7d9"
   }],
-  "triggers": { "crons": ["*/10 * * * *"] }
+  "triggers": { "crons": ["*/10 * * * *", "17 2 * * *"] }
 }

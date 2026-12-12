@@ -1,5 +1,6 @@
 import { randomBytes, scryptSync } from "node:crypto";
 import { dispatch } from "./api.js";
+import { cleanup } from "./privacy.js";
 import guide from "./tracker/README.md";
 
 function passwordHash(password, salt = randomBytes(16).toString("hex")) {
@@ -37,6 +38,8 @@ async function receipts(env) {
 
 export default {
   async scheduled(event, env) {
+    if (event.cron === "17 2 * * *")
+      return cleanup((sql,...args)=>env.DB.prepare(sql).bind(...args).run());
     await receipts(env);
   },
   async fetch(request, env, ctx) {

@@ -1,5 +1,6 @@
 import { randomBytes, createHash } from "node:crypto";
 import { security, deviceName } from "./security.js";
+import { privacy } from "./privacy.js";
 const secret = () => randomBytes(32).toString("base64url");
 const hash = (value) => createHash("sha256").update(value).digest("hex");
 const ranks = [
@@ -123,7 +124,7 @@ export async function dispatch({
     }
     const login = field(data.email ?? data.name, 254);
     const u = await get(
-      "SELECT * FROM users WHERE email=? OR ((email IS NULL OR role='admin') AND name=?)",
+      "SELECT * FROM users WHERE status!='erased' AND (email=? OR ((email IS NULL OR role='admin') AND name=?))",
       login,
       login,
     );
@@ -174,6 +175,11 @@ export async function dispatch({
   if (route === "POST /api/security") return auth.settings(user,hash(cookie));
   const admin = user.role === "admin";
   const staff = admin || Boolean(user.hr);
+  const audit = (action,subject=null) => run(
+    "INSERT INTO staff_activity(actor,action,subject,recorded) VALUES(?,?,?,?)",
+    user.id,action,subject,Date.now());
+  if (route === "POST /api/privacy")
+    return privacy({user,data,auth,all,get,run,reply,audit,setHeader,session:hash(cookie)});
   const managesTeam = team => admin || (staff && ["CC","ET"].includes(team));
   async function canReview(team, id) {
     return admin || (managesTeam(team) && id !== user.id && Number.isSafeInteger(id) &&
@@ -249,12 +255,13 @@ export async function dispatch({
       if (
         !(
           await run(
-            "UPDATE users SET status='removed',token=NULL WHERE id=? AND status!='removed'",
+            "UPDATE users SET status='removed',token=NULL WHERE id=? AND status NOT IN ('removed','erased')",
             data.id,
           )
         ).changes
       )
         fail(404, "Member unavailable.");
+      await audit("Removed member",data.id);
     } else {
       if (data.rank !== null && !ranks.some(([, name]) => name === data.rank))
         fail(400, "Invalid rank.");
@@ -268,6 +275,7 @@ export async function dispatch({
         ).changes
       )
         fail(404, "Member unavailable.");
+      await audit("Set rank · "+(data.rank || "Automatic"),data.id);
     }
     return reply({ ok: true });
   }
@@ -293,6 +301,7 @@ export async function dispatch({
       Number(open),
       open ? closes : null,
     );
+    await audit(team+" recruitment · "+(open ? "opened" : "closed"));
     return reply({ ok: true });
   }
   if (route === "POST /api/messages") {
@@ -315,7 +324,7 @@ export async function dispatch({
       if (typeof data.allowReplies !== "boolean")
         fail(400, "Invalid reply permission.");
       const enabled = Number(data.allowReplies);
-      await run(
+      const changed = await run(
         `UPDATE applications SET allow_replies=?,
           waiting=CASE WHEN status IN ('pending','reviewing') THEN ? ELSE 0 END,
           status=CASE WHEN status='pending' AND ?=1 THEN 'reviewing' ELSE status END
@@ -327,6 +336,7 @@ export async function dispatch({
         id,
         enabled,
       );
+      if (changed.changes) await audit(team+" replies · "+(enabled ? "enabled" : "disabled"),id);
     }
     if (data.message !== undefined) {
       if (
@@ -345,6 +355,7 @@ export async function dispatch({
         ).changes
       )
         fail(403, "A reviewer must enable replies first.");
+      if (reviewer) await audit(team+" · sent recruitment message",id);
     }
     const messages = await all(
       `SELECT m.id,u.name,u.role,m.message,m.sent FROM recruitment_messages m
@@ -434,6 +445,7 @@ export async function dispatch({
       )
         fail(409, "Application or role changed. Refresh and try again.");
     }
+    await audit(team+" · "+action,id);
     return reply({ ok: true });
   }
   if (route === "POST /api/delete-job") {
@@ -450,6 +462,7 @@ export async function dispatch({
       ).changes
     )
       fail(404, "Job no longer exists.");
+    await audit("Deleted job #"+data.id,(await get("SELECT uid FROM jobs WHERE id=?",data.id))?.uid);
     return reply({ ok: true });
   }
   if (route === "POST /api/review") {
@@ -471,6 +484,8 @@ export async function dispatch({
       ).changes
     )
       fail(409, "No longer pending.");
+    if (table==="jobs") await audit("Job #"+data.id+" · "+data.status,(await get("SELECT uid FROM jobs WHERE id=?",data.id))?.uid);
+    else await audit("Registration · "+data.status,data.id);
     return reply({ ok: true });
   }
   if (route === "GET /api/dashboard") {
@@ -513,7 +528,7 @@ export async function dispatch({
       members: staff
         ? await all(`SELECT id,name,CASE WHEN ?=1 THEN email END AS email,role,status,assigned_rank,
           (SELECT group_concat(team) FROM applications WHERE uid=users.id AND status='accepted') teams
-          FROM users WHERE status!='removed' ORDER BY name`, Number(admin))
+          FROM users WHERE status NOT IN ('removed','erased') ORDER BY name`, Number(admin))
         : [],
       mailConfigured: admin && Boolean(smtp),
       ranks: ranks.map(([, name]) => name),

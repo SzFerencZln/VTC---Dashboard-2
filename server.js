@@ -1,4 +1,5 @@
 import { dispatch } from "./api.js";
+import { cleanup } from "./privacy.js";
 import http from "node:http";
 import nodemailer from "nodemailer";
 import { existsSync } from "node:fs";
@@ -131,6 +132,15 @@ CREATE TABLE IF NOT EXISTS registration_mail(uid INTEGER PRIMARY KEY);
   WHEN NEW.email IS NOT NULL AND NEW.status='pending' BEGIN
     INSERT INTO registration_mail VALUES(NEW.id);
   END;`);
+if (!get("SELECT 1 FROM sqlite_master WHERE type='table' AND name='privacy_requests'")) {
+  const migration = readFileSync(path.join(import.meta.dirname, "migrations/0006_privacy.sql"), "utf8");
+  db.exec("BEGIN;\n" + migration + "\nCOMMIT;");
+}
+function cleanExpiredData() {
+  void cleanup(run).catch(error=>console.error("Privacy cleanup failed",error.message));
+}
+cleanExpiredData();
+setInterval(cleanExpiredData,3600000).unref();
 const smtp =
   process.env.SMTP_HOST && process.env.SMTP_USER && process.env.SMTP_PASSWORD
     ? nodemailer.createTransport({

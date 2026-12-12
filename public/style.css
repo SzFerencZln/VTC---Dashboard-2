@@ -135,6 +135,10 @@ main {
 .security-grid .panel { min-width: 0; overflow-wrap: anywhere; }
 .security-grid form label { margin: 0; }
 .security-grid form p:empty { display: none; }
+.privacy-entry, .erase-account { border-top: 1px solid var(--line); padding: 1rem 0; margin-top: 1rem; }
+.privacy-entry p { white-space: pre-wrap; margin: .5rem 0; }
+.privacy-entry form { margin-top: 1rem; }
+.erase-account summary { cursor: pointer; font-weight: 600; }
 .factor-instructions code { display: block; padding: .8rem; background: var(--bg); color: var(--orange); user-select: all; }
 .auth {
   display: grid;

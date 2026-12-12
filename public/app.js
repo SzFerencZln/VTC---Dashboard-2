@@ -848,6 +848,146 @@ function recruitment(container) {
     if (page === "Recruitment") render();
   }, Math.min(2147483647, Math.max(0, Math.min(...deadlines)-Date.now())));
 }
+const privacyAction = (action,fields={}) => request("privacy",{action,...fields});
+function requestSummary(item) {
+  const entry = node("article",undefined,"privacy-entry");
+  entry.append(node("span",item.status,"overline"),
+    node("h3","#"+item.id+" · "+item.kind+(item.name ? " · "+item.name : "")),
+    node("small",new Date(item.created).toLocaleString(),"sub"),
+    node("p",item.details));
+  if (item.response) entry.append(node("strong","Admin response"),node("p",item.response));
+  return entry;
+}
+function privacyForm(box,title,submit,destructive=false) {
+  const form = node("form");
+  const send = node("button",title,destructive ? "remove" : "primary");
+  const status = node("p","");
+  status.setAttribute("role","status");
+  form.append(send,status);
+  form.onsubmit = async event => {
+    event.preventDefault();
+    if (send.disabled) return;
+    send.disabled = true;
+    status.textContent = "Please wait…";
+    try {
+      status.textContent = await submit(Object.fromEntries(new FormData(form))) || "";
+      form.reset();
+    } catch (error) {
+      status.textContent = error.message;
+    } finally { send.disabled = false; }
+  };
+  box.append(form);
+  return send;
+}
+function memberPrivacy(root, factor) {
+  const tools = panel("Your data");
+  const requests = panel("Privacy requests");
+  root.append(tools,requests);
+  function identity(send) {
+    const pass = inputField("Current password","password","password");
+    pass.querySelector("input").autocomplete = "current-password";
+    send.before(pass);
+    if (factor) send.before(inputField("Fresh 6-digit authenticator code","code"));
+  }
+  tools.append(node("p","Download a private JSON file with your profile, driving records, applications, messages and account activity. Keep it somewhere safe."));
+  identity(privacyForm(tools,"Download my data",async fields=>{
+    const file = await privacyAction("export",fields);
+    const url = URL.createObjectURL(new Blob([JSON.stringify(file,null,2)],{type:"application/json"}));
+    const link = node("a");
+    link.href = url;
+    link.download = "NorrFood-data-"+file.exportedAt.slice(0,10)+".json";
+    link.click();
+    setTimeout(()=>URL.revokeObjectURL(url),60000);
+    return "Your download has started.";
+  }));
+  if (data.user.role === "admin") {
+    tools.append(node("p","Admin accounts can submit an erasure request. Direct deletion is disabled to keep the fleet accessible."));
+  } else {
+    const danger = node("details",undefined,"erase-account");
+    danger.append(node("summary","Delete my account","remove"),
+      node("p","This permanently removes your account, jobs, points, applications, recruitment messages and privacy requests from the live dashboard. All sessions and tracker access end immediately. Download your data first. Files on your PC are unaffected."));
+    const erase = privacyForm(danger,"Permanently delete my account",async fields=>{
+      if (!confirm("Permanently delete your NorrFood Express account and driving history? This cannot be undone.")) return;
+      await privacyAction("erase",fields);
+      showAuth();
+      $("#auth-form").reset();
+      notice("Your account was deleted. Remove the tracker from your PC if installed.");
+    },true);
+    identity(erase);
+    erase.before(inputField("Type DELETE to confirm","confirmation"));
+    tools.append(danger);
+  }
+  requests.append(node("p","Send a private request to the administrators. Check back here for a reply. An erasure request asks for a review and does not automatically delete your account. Never include a password or pairing code."));
+  const history = node("div");
+  const category = node("label","Request type");
+  const select = node("select");
+  select.name = "kind";
+  category.append(select);
+  const details = inputField("How can we help?","details","textarea");
+  details.querySelector("textarea").maxLength = 2000;
+  const send = privacyForm(requests,"Send privacy request",async fields=>{
+    await privacyAction("submit",fields);
+    await load();
+    return "Request sent to the administrators.";
+  });
+  send.before(category,details);
+  requests.append(history);
+  async function load() {
+    const result = await privacyAction("list");
+    select.replaceChildren(...result.categories.map(kind=>new Option(kind,kind)));
+    history.replaceChildren(...result.requests.map(requestSummary));
+    if (!result.requests.length) history.append(node("p","No requests yet."));
+  }
+  void load().catch(error=>{history.textContent=error.message;});
+}
+function adminPrivacy(container) {
+  const root = node("div",undefined,"security-grid");
+  const queue = panel("Privacy requests");
+  const log = panel("Staff activity");
+  root.append(queue,log);
+  container.append(root);
+  async function load(before) {
+    const {requests,activity} = await privacyAction("admin",{before});
+    if (!root.isConnected) return;
+    if (!before) {
+      const count = requests.filter(r=>r.status!=="closed").length;
+      queue.append(node("p",count+" awaiting a decision. Replies are visible to the requester. Closing a request records your reply only. Complete any necessary action separately."));
+      for (const item of requests) {
+        const entry = requestSummary(item);
+        queue.append(entry);
+        if (item.status==="closed") continue;
+        const label = node("label","Status");
+        const select = node("select");
+        select.name = "status";
+        select.add(new Option("Under review","reviewing"));
+        select.add(new Option("Closed","closed"));
+        label.append(select);
+        const response = inputField("Reply to member","response","textarea");
+        const text = response.querySelector("textarea");
+        text.maxLength = 2000;
+        text.required = false;
+        text.value = item.response || "";
+        const submit = privacyForm(entry,"Save decision",async fields=>{
+          await privacyAction("respond",{...fields,id:item.id,updated:item.updated});
+          entry.replaceWith(requestSummary({...item,...fields}));
+          if (root.isConnected) render();
+        });
+        submit.before(label,response);
+      }
+      log.append(node("p","Last 90 days · newest first. Message text and passwords are excluded."));
+      if (!activity.length) log.append(node("p","No staff activity recorded yet."));
+    }
+    log.querySelector("button")?.remove();
+    for (const item of activity) {
+      const entry = node("div",undefined,"privacy-entry");
+      entry.append(node("small",new Date(item.recorded).toLocaleString(),"sub"),
+        node("p",item.actor || "Deleted account"),node("strong",item.action+(item.subject ? " · "+item.subject : "")));
+      log.append(entry);
+    }
+    if (activity.length===50) log.append(button("Show older activity",()=>load(activity.at(-1).id)));
+  }
+  void load().catch(error=>{root.textContent=error.message;});
+}
 function securityPanel(container) {
   const root = node("div", undefined, "security-grid");
   root.append(node("p","Loading account security…"));
@@ -900,6 +1040,7 @@ function securityPanel(container) {
     const sessions = panel("Active sessions");
     restoreResetForm();
     root.replaceChildren(factor,email,password,sessions);
+    memberPrivacy(root,info.factor);
     factor.append(node("span",info.factor ? "Enabled" : "Off","overline"));
     if (info.factor) {
       factor.append(node("p","Sign-in requires your password and a fresh 6-digit authenticator code. Turning this off signs out every browser."));
@@ -990,6 +1131,7 @@ function render() {
   if (data.recruitment) pages.Recruitment = recruitment;
   if (data.staff && data.members) pages.Members = members;
   if (data.user.role === "admin") pages["Fleet jobs"] = fleetJobs;
+  if (data.user.role === "admin") pages["Privacy & activity"] = adminPrivacy;
   const settings = page === "Settings";
   if (!settings && !pages[page]) page = "Overview";
   $("#dashboard h1").textContent = settings ? "Settings" : "Dispatch board.";
