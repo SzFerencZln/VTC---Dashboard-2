@@ -50,3 +50,28 @@ try {
     Remove-Item -LiteralPath $path,"$path.bak" -ErrorAction SilentlyContinue
 }
 Write-Host 'PASS: delivery on both toggle edges, cancelled job, repeat frame, event identity, durable queue.'
+$state = [pscustomobject]@{active=$null;queue=@();freeMeters=0}
+function Drive([single]$reading) {
+    [BitConverter]::GetBytes($reading).CopyTo($bytes,1056)
+    $frame = Read-GameFrame $bytes
+    Update-Distance $state $frame $script:previous
+    $script:previous = $frame
+    Step
+}
+Drive 500
+Drive 500.625
+Drive 501.25
+Drive 9000
+Drive 200
+Assert-Equal $state.freeMeters 1250
+$bytes[4300] = 1
+Drive 200
+Drive 201
+$bytes[4300] = 0
+$bytes[4303] = 1
+Drive 201
+Assert-Equal $state.freeMeters 1250
+Flush-Distance $state
+Assert-Equal $state.queue.Count 2
+Assert-Equal $state.queue[1].km 1.25
+Write-Host 'PASS: free driving, odometer jumps, delivery exclusion and fractional distance.'

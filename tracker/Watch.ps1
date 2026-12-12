@@ -10,6 +10,11 @@ try {
     $statePath = Join-Path $ProfilePath 'deliveries.json'
     $state = [pscustomobject]@{ active = $null; queue = @() }
     if (Test-Path -LiteralPath $statePath) { $state = Get-Content -LiteralPath $statePath -Raw | ConvertFrom-Json }
+    if ($null -eq $state.freeMeters) { $state | Add-Member NoteProperty freeMeters 0 }
+    if ($state.active -and $null -eq $state.active.driven) { $state.active | Add-Member NoteProperty driven 0 }
+    $previous = $null
+    $lastSession = ''
+    $lastFlush = [datetime]::UtcNow
     $client = [Net.Http.HttpClient]::new()
     $client.Timeout = [TimeSpan]::FromSeconds(10)
     $protectedToken = ConvertTo-SecureString $config.token
@@ -21,6 +26,7 @@ try {
     $pluginStatus = $null
     while ($true) {
         $game = Get-Process -Name eurotrucks2,amtrucks -ErrorAction SilentlyContinue | Select-Object -First 1
+        $frame = $null
         if ($game) {
             $map = $view = $null
             try {
@@ -35,8 +41,11 @@ try {
                     [IO.File]::WriteAllText("$ProfilePath/plugin-status.txt","$(Get-Date): $pluginStatus")
                 }
                 $frame = Read-GameFrame $bytes
-                if ($frame -and (Update-Job $state $frame "$($game.Id):$($game.StartTime.Ticks)")) {
-                    Save-TrackerState $state $statePath
+                $session = "$($game.Id):$($game.StartTime.Ticks)"
+                if ($frame) {
+                    if ($lastSession -eq $session) { Update-Distance $state $frame $previous }
+                    $lastSession = $session
+                    if (Update-Job $state $frame $session) { Save-TrackerState $state $statePath }
                 }
             } catch [IO.FileNotFoundException] {
                 if ($pluginStatus -ne "Waiting for telemetry") {
@@ -47,6 +56,13 @@ try {
                 if ($view) { $view.Dispose() }
                 if ($map) { $map.Dispose() }
             }
+        }
+        $previous = $frame
+        if ($state.freeMeters -and (!$frame -or $frame.OnJob -or $frame.Paused -or
+            $state.freeMeters -ge 1000 -or ([datetime]::UtcNow - $lastFlush).TotalSeconds -ge 15)) {
+            Flush-Distance $state
+            Save-TrackerState $state $statePath
+            $lastFlush = [datetime]::UtcNow
         }
         if ($sending -and $sending.IsCompleted) {
             try {

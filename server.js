@@ -286,6 +286,15 @@ const server = http.createServer(async (req, res) => {
       run("UPDATE users SET token=? WHERE id=?", hash(token), user.id);
       return reply({ token });
     }
+    if (tracked && data.kind === "distance") {
+      const meters = Math.round(data.km * 1000);
+      if (typeof data.km !== "number" || !Number.isSafeInteger(meters) || meters < 1 || meters > 100000000)
+        fail(400, "Invalid driving distance.");
+      run(`INSERT INTO jobs(uid,source,status,event,meters)
+           VALUES(?,'distance','approved',?,?) ON CONFLICT(uid,event) DO NOTHING`,
+           user.id, field(data.event,200), meters);
+      return reply({ok:true});
+    }
     if (route === "POST /api/manual" || tracked) {
       const origin = field(data.origin),
         destination = field(data.destination),
@@ -398,8 +407,9 @@ const server = http.createServer(async (req, res) => {
       monday.setUTCDate(monday.getUTCDate() - (monday.getUTCDay()+6)%7);
       const weekStart = monday.getTime()/1000;
       const leaderboard = all(
-        `SELECT u.id,u.name,u.assigned_rank, COUNT(j.id) jobs, COALESCE(SUM(j.meters),0) meters,
-          COUNT(j.id) FILTER (WHERE j.logged_at >= ? AND j.logged_at < ?) weeklyJobs,
+        `SELECT u.id,u.name,u.assigned_rank, COUNT(j.id) FILTER (WHERE j.source!='distance') jobs, COALESCE(SUM(j.meters),0) meters,
+          COALESCE(SUM(j.meters) FILTER (WHERE j.source='distance'),0) extraMeters,
+          COUNT(j.id) FILTER (WHERE j.source!='distance' AND j.logged_at >= ? AND j.logged_at < ?) weeklyJobs,
           COALESCE(SUM(j.meters) FILTER (WHERE j.logged_at >= ? AND j.logged_at < ?),0) weeklyMeters
          FROM users u LEFT JOIN jobs j ON j.uid=u.id AND j.status='approved'
          WHERE u.status='approved' GROUP BY u.id ORDER BY meters DESC,u.name,u.id`,
@@ -411,7 +421,7 @@ const server = http.createServer(async (req, res) => {
       const { points } = leaderboard.find((row) => row.id === user.id);
       const next = ranks.find(([threshold]) => threshold > points);
       const jobs = all(
-        "SELECT id,origin,destination,cargo,meters/1000.0 km,status,source FROM jobs WHERE uid=? AND status!='deleted' ORDER BY id DESC",
+        "SELECT id,origin,destination,cargo,meters/1000.0 km,status,source FROM jobs WHERE uid=? AND source!='distance' AND status!='deleted' ORDER BY id DESC",
         user.id,
       );
       const admin = user.role === "admin";
@@ -430,7 +440,7 @@ const server = http.createServer(async (req, res) => {
         jobs,
         leaderboard,
         weekStart: monday.toISOString().slice(0,10),
-        fleetJobs: admin ? all("SELECT j.id,u.name,origin,destination,cargo,meters/1000.0 km,source,j.status FROM jobs j JOIN users u ON u.id=j.uid WHERE j.status!='deleted' ORDER BY j.id DESC") : [],
+        fleetJobs: admin ? all("SELECT j.id,u.name,origin,destination,cargo,meters/1000.0 km,source,j.status FROM jobs j JOIN users u ON u.id=j.uid WHERE j.source!='distance' AND j.status!='deleted' ORDER BY j.id DESC") : [],
         pendingUsers: admin
           ? all("SELECT id,name FROM users WHERE status='pending'")
           : [],

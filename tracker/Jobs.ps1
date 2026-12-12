@@ -7,6 +7,8 @@ function Read-GameFrame([byte[]]$bytes) {
     }
     [pscustomobject]@{
         OnJob = [bool]$bytes[4300]
+        Paused = [bool]$bytes[4]
+        Odometer = [BitConverter]::ToSingle($bytes,1056)
         Delivered = [bool]$bytes[4303]
         Cancelled = [bool]$bytes[4302]
         Started = [BitConverter]::ToUInt32($bytes,444)
@@ -18,6 +20,29 @@ function Read-GameFrame([byte[]]$bytes) {
     }
 }
 
+function Update-Distance($state,$frame,$previous) {
+    if (!$previous -or $frame.Paused -or $previous.Paused -or $frame.Game -ne $previous.Game) { return }
+    # Subtract rounded readings to retain fractional kilometres across samples.
+    $meters = [Math]::Round(1000.0 * $frame.Odometer) - [Math]::Round(1000.0 * $previous.Odometer)
+    if (!($meters -gt 0 -and $meters -le 2000) -or $previous.Odometer -lt 0) { return }
+    if ($previous.OnJob) {
+        # Completed jobs use the simulator's final distance. Keep a fallback for cancellations.
+        if ($state.active) { $state.active.driven += $meters }
+    } else {
+        $state.freeMeters += $meters
+    }
+}
+
+function Flush-Distance($state) {
+    if (!$state.freeMeters) { return }
+    $state.queue = @($state.queue) + [pscustomobject]@{
+        event = [guid]::NewGuid().ToString()
+        kind = 'distance'
+        km = $state.freeMeters / 1000.0
+    }
+    $state.freeMeters = 0
+}
+
 function Update-Job($state,$frame,[string]$session) {
     $changed = $false
     $active = $state.active
@@ -26,6 +51,7 @@ function Update-Job($state,$frame,[string]$session) {
         $changed = $true
     }
     if ($active -and $active.cancelled -ne $frame.Cancelled) {
+        if ($active.driven) { $state.freeMeters += $active.driven }
         $state.active = $active = $null
         $changed = $true
     }
@@ -43,6 +69,7 @@ function Update-Job($state,$frame,[string]$session) {
         $key = "$($frame.Game)|$($frame.Started)|$($frame.Origin)|$($frame.Destination)|$($frame.Cargo)"
         if (!$active -or $active.key -ne $key) {
             $state.active = [pscustomobject]@{
+                driven = 0
                 event = [guid]::NewGuid().ToString()
                 session = $session; key = $key; delivered = $frame.Delivered; cancelled = $frame.Cancelled
                 origin = $frame.Origin; destination = $frame.Destination; cargo = $frame.Cargo

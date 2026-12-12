@@ -167,7 +167,7 @@ function overview(container) {
     metric(
       "Driver points",
       number(data.points),
-      "1 approved kilometre = 1 point",
+      number((data.leaderboard.find(driver => driver.id === data.user.id)?.extraMeters || 0) / 1000) + " km outside completed jobs",
     ),
     metric(
       "Current rank",
@@ -228,7 +228,7 @@ function standings(container) {
   stats.append(metric("Distance", number(total.meters/1000)+" km", "Fleet total"),
     metric("Points", number(total.points), "Combined driver points"),
     metric("Deliveries", number(total.jobs), "Approved jobs"));
-  box.append(controls, node("p", weeklyBoard ? "Jobs logged since Monday, "+data.weekStart+" (UTC)." : "All approved deliveries, including historical jobs."), stats);
+  box.append(controls, node("p", weeklyBoard ? "Driving and deliveries since Monday, "+data.weekStart+" (UTC)." : "All tracked driving and approved manual deliveries."), stats);
   for (const [index,d] of drivers.entries()) {
     const row = node("div", undefined, "row");
     const info = node("div");
