@@ -73,13 +73,17 @@ WHEN NEW.status='removed' BEGIN
   UPDATE jobs SET status='deleted' WHERE uid=NEW.id AND status='pending';
 END;`);
 const applicationColumns = all("PRAGMA table_info(applications)");
-for (const column of ["motivation", "experience", "availability", "status"]) {
+for (const column of ["motivation", "experience", "availability", "status", "reason"]) {
   if (!applicationColumns.some(item => item.name === column)) {
     const defaults = column === "status" ? " DEFAULT 'pending'" : "";
     db.exec("ALTER TABLE applications ADD COLUMN " + column + " TEXT" + defaults);
   }
 }
-db.exec(`CREATE TABLE IF NOT EXISTS registration_mail(uid INTEGER PRIMARY KEY);
+db.exec(`CREATE TABLE IF NOT EXISTS recruitment_messages(
+  id INTEGER PRIMARY KEY, team TEXT NOT NULL, applicant INTEGER NOT NULL,
+  sender INTEGER NOT NULL, message TEXT NOT NULL, sent INTEGER NOT NULL);
+CREATE INDEX IF NOT EXISTS conversation ON recruitment_messages(team,applicant,id);
+CREATE TABLE IF NOT EXISTS registration_mail(uid INTEGER PRIMARY KEY);
   CREATE TRIGGER IF NOT EXISTS queue_confirmation AFTER INSERT ON users
   WHEN NEW.email IS NOT NULL AND NEW.status='pending' BEGIN
     INSERT INTO registration_mail VALUES(NEW.id);
@@ -123,7 +127,9 @@ function openings(uid, admin) {
       team, name, closes: row?.closes ?? null,
       open: Boolean(row?.enabled && (!row.closes || row.closes > Date.now())),
       application: get("SELECT status FROM applications WHERE team=? AND uid=?",team,uid)?.status,
-      applicants: admin ? all(`SELECT uid,name,motivation,experience,availability,a.status FROM applications a JOIN users u ON u.id=a.uid
+      reason: get("SELECT reason FROM applications WHERE team=? AND uid=? AND status='declined'",team,uid)?.reason,
+      canMessage: Boolean(get("SELECT 1 FROM applications WHERE team=? AND uid=? AND status!='revoked' AND (motivation IS NOT NULL OR status IN ('pending','reviewing'))",team,uid)),
+      applicants: admin ? all(`SELECT uid,name,motivation,experience,availability,a.status,a.reason FROM applications a JOIN users u ON u.id=a.uid
         WHERE team=? AND (a.status IN ('pending','reviewing') OR (a.motivation IS NOT NULL AND a.status IN ('accepted','declined')))
         AND u.status='approved' ORDER BY a.status NOT IN ('pending','reviewing'), name`,team) : []
     };
@@ -348,13 +354,27 @@ const server = http.createServer(async (req, res) => {
       run("INSERT OR REPLACE INTO recruitment(team,enabled,closes) VALUES(?,?,?)",team,Number(open),open ? closes : null);
       return reply({ok:true});
     }
+    if (route === "POST /api/messages") {
+      const {id,team} = data;
+      if (user.role !== "admin" && id !== user.id) fail(403,"Private conversation.");
+      if (!Number.isSafeInteger(id) || typeof team !== "string" ||
+          !get("SELECT 1 FROM applications WHERE team=? AND uid=? AND status!='revoked' AND (motivation IS NOT NULL OR status IN ('pending','reviewing'))",team,id))
+        fail(404,"Application unavailable.");
+      if (data.message !== undefined) {
+        run("INSERT INTO recruitment_messages(team,applicant,sender,message,sent) VALUES(?,?,?,?,?)",
+          team,id,user.id,field(data.message,2000),Date.now());
+      }
+      const messages = all(`SELECT m.id,u.name,u.role,m.message,m.sent FROM recruitment_messages m
+        JOIN users u ON u.id=m.sender WHERE m.team=? AND m.applicant=? ORDER BY m.id`,team,id);
+      return reply({messages});
+    }
     if (route === "POST /api/apply") {
       const team = field(data.team,2);
       const answers = [data.motivation,data.experience,data.availability].map(value => field(value,1000));
       if (!run(`INSERT INTO applications(team,uid,motivation,experience,availability)
           SELECT team,?,?,?,? FROM recruitment WHERE team=? AND enabled=1 AND (closes IS NULL OR closes>?)
           ON CONFLICT(team,uid) DO UPDATE SET motivation=excluded.motivation,experience=excluded.experience,
-          availability=excluded.availability,status='pending' WHERE applications.status IN ('declined','revoked')`,
+          availability=excluded.availability,status='pending',reason=NULL WHERE applications.status IN ('declined','revoked')`,
           user.id,...answers,team,Date.now()).changes) fail(409,"Recruitment closed or already applied.");
       return reply({ok:true});
     }
@@ -365,14 +385,15 @@ const server = http.createServer(async (req, res) => {
           !get("SELECT id FROM users WHERE id=? AND status='approved'",id)) fail(400,"Invalid member or team.");
       if (action === "assign") {
         run(`INSERT INTO applications(team,uid,status) VALUES(?,?,'accepted')
-          ON CONFLICT(team,uid) DO UPDATE SET status='accepted'`,team,id);
+          ON CONFLICT(team,uid) DO UPDATE SET status='accepted',reason=NULL`,team,id);
       } else {
         if (!["review","accept","decline","revoke"].includes(action)) fail(400,"Invalid decision.");
         const status = {review:"reviewing",accept:"accepted",decline:"declined",revoke:"revoked"}[action];
         const current = action === "revoke" ? "accepted" : "pending";
         const alternative = action === "accept" || action === "decline" ? "reviewing" : current;
-        if (!run("UPDATE applications SET status=? WHERE team=? AND uid=? AND status IN (?,?)",
-          status,team,id,current,alternative).changes)
+        const reason = action === "decline" && data.reason ? field(data.reason,2000) : null;
+        if (!run("UPDATE applications SET status=?,reason=? WHERE team=? AND uid=? AND status IN (?,?)",
+          status,reason,team,id,current,alternative).changes)
           fail(409,"Application or role changed. Refresh and try again.");
       }
       return reply({ok:true});

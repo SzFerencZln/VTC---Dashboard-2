@@ -462,26 +462,81 @@ function members(container) {
 const applicationLabels = {
   pending: "New", reviewing: "Pending review", accepted: "Accepted", declined: "Declined", revoked: "Role removed"
 };
+function privateMessages(dialog, team, id) {
+  const thread = node("div", undefined, "thread");
+  thread.setAttribute("role", "log");
+  const form = node("form");
+  const label = inputField("Private message", "message", "textarea");
+  const input = label.querySelector("textarea");
+  input.maxLength = 2000;
+  const send = node("button", "Send message", "primary");
+  const error = node("p");
+  error.setAttribute("role", "alert");
+  form.append(label, send, error);
+  dialog.append(node("h3", "Private conversation"), node("p", "Only the applicant and admins can read this thread.", "sub"), thread, form);
+  let latest = 0;
+  async function sync(message) {
+    try {
+      const {messages} = await request("messages", {team, id, message});
+      if (!messages.length && !latest) thread.textContent = "No messages yet.";
+      for (const item of messages) {
+        if (item.id <= latest) continue;
+        if (!latest) thread.replaceChildren();
+        latest = item.id;
+        const sender = item.name + (item.role === "admin" ? " · Admin" : "");
+        thread.append(node("strong",sender), node("small",new Date(item.sent).toLocaleString(),"sub"), node("p",item.message));
+        thread.scrollTop = thread.scrollHeight;
+      }
+      if (message) {
+        input.value = "";
+        error.textContent = "";
+      }
+    } catch (err) {
+      error.textContent = err.message;
+      if (err.status === 401 || err.status === 403) dialog.close();
+    }
+  }
+  form.onsubmit = async event => {
+    event.preventDefault();
+    if (!input.value.trim() || send.disabled) return;
+    send.disabled = input.readOnly = true;
+    await sync(input.value.trim());
+    send.disabled = input.readOnly = false;
+  };
+  void sync();
+  const timer = setInterval(() => { if (!document.hidden) void sync(); }, 6000);
+  dialog.addEventListener("close", () => clearInterval(timer), {once:true});
+}
 function viewApplication(team, person, badge) {
   const dialog = node("dialog", undefined, "application-dialog");
   dialog.setAttribute("aria-label", person.name + " application");
   const status = node("p", applicationLabels[person.status], "overline");
   dialog.append(node("h2", person.name), node("p", team.name), status);
-  for (const [label, answer] of [["Motivation", person.motivation], ["Experience", person.experience], ["Availability", person.availability]]) {
+  const admin = data.user.role === "admin";
+  if (admin) for (const [label, answer] of [["Motivation", person.motivation], ["Experience", person.experience], ["Availability", person.availability]]) {
     dialog.append(node("h3", label), node("p", answer || "No answer recorded"));
   }
   const feedback = node("p");
   feedback.setAttribute("role", "alert");
   const actions = node("div", undefined, "actions");
+  const reason = inputField("Reason for declining (optional, visible to applicant)", "reason", "textarea");
+  const reasonInput = reason.querySelector("textarea");
+  reasonInput.maxLength = 2000;
+  const explanation = node("p");
+  dialog.append(reason, explanation);
   function renderActions() {
+    reason.hidden = !admin || person.status !== "reviewing";
+    explanation.textContent = person.reason ? "Reason for declining: " + person.reason : "";
     actions.replaceChildren();
-    const choices = person.status === "pending" ? [["Mark pending review","review","reviewing"]]
+    const choices = !admin ? [] : person.status === "pending" ? [["Mark pending review","review","reviewing"]]
       : person.status === "reviewing" ? [["Accept","accept","accepted"],["Decline","decline","declined"]] : [];
     for (const [label, action, next] of choices) {
       actions.append(button(label, async () => {
         for (const control of actions.children) control.disabled = true;
         try {
-          await request("team", {id:person.uid, team:team.team, action});
+          const reason = action === "decline" ? reasonInput.value.trim() : "";
+          await request("team", {id:person.uid, team:team.team, action, reason});
+          person.reason = reason;
           person.status = next;
           if (next === "accepted") {
             const member = data.members.find(item => item.id === person.uid);
@@ -501,6 +556,7 @@ function viewApplication(team, person, badge) {
   }
   renderActions();
   dialog.append(feedback, actions);
+  privateMessages(dialog, team.team, person.uid);
   dialog.onclose = () => dialog.remove();
   document.body.append(dialog);
   dialog.showModal();
@@ -543,6 +599,12 @@ function recruitment(container) {
       }
     } else {
       if (team.application) box.append(node("p", "Status: " + applicationLabels[team.application]));
+      if (team.reason) box.append(node("p", "Reason for declining: " + team.reason));
+      if (team.canMessage) {
+        box.append(button("Messages", () => viewApplication(team, {
+          uid: data.user.id, name: data.user.name, status: team.application, reason: team.reason
+        })));
+      }
       if (team.open && !["pending","reviewing","accepted"].includes(team.application)) {
         const form = node("form");
         const submit = node("button","Submit application","primary");
