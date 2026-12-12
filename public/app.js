@@ -62,6 +62,8 @@ function selectMode(value) {
   const registering = value === "register";
   $("#identity-label").textContent = registering ? "Public driver name" : "Gmail address or existing username";
   $("#gmail-field").hidden = !registering;
+  $("#stay-field").hidden = registering;
+  $("#auth-form").elements.stayLoggedIn.disabled = registering;
   $("#auth-form").elements.email.disabled = !registering;
   $("#login-tab").setAttribute("aria-pressed", !registering);
   $("#register-tab").setAttribute("aria-pressed", registering);
@@ -79,7 +81,24 @@ function selectMode(value) {
     : "current-password";
   notice();
 }
+let expiryTimer, deadline;
+function checkExpiry() {
+  clearTimeout(expiryTimer);
+  if (!data) return;
+  const remaining = deadline - Date.now();
+  if (remaining > 0) {
+    expiryTimer = setTimeout(checkExpiry, remaining);
+  } else {
+    showAuth();
+    notice("Your session expired. Please sign in again.");
+  }
+}
+document.addEventListener("visibilitychange", checkExpiry);
+window.addEventListener("pageshow", checkExpiry);
 function showAuth() {
+  clearTimeout(expiryTimer);
+  $("#auth-form").elements.stayLoggedIn.checked = false;
+  document.querySelectorAll("dialog[open]").forEach(dialog => dialog.close());
   data = null;
   page = "Overview";
   $("#content").replaceChildren();
@@ -96,7 +115,9 @@ $("#auth-form").onsubmit = (event) => {
   const form = event.target;
   const registering = mode === "register";
   perform($("#auth-submit"), async () => {
-    const result = await request(mode, Object.fromEntries(new FormData(form)));
+    const fields = Object.fromEntries(new FormData(form));
+    if (!registering) fields.stayLoggedIn = form.elements.stayLoggedIn.checked;
+    const result = await request(mode, fields);
     form.elements.password.value = "";
     if (registering) {
       form.elements.name.value = form.elements.email.value;
@@ -110,6 +131,9 @@ $("#auth-form").onsubmit = (event) => {
 };
 async function refresh() {
   data = await request("dashboard");
+  deadline = Date.now() + data.sessionRemainingMs;
+  checkExpiry();
+  if (!data) return;
   $("#auth").hidden = true;
   $("#dashboard").hidden = false;
   $("#account").replaceChildren(

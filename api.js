@@ -122,18 +122,20 @@ export async function dispatch({
       fail(401, "Incorrect Gmail address, legacy username or password.");
     if (u.status !== "approved") fail(403, "Registration " + u.status + ".");
     const token = secret();
+    const lifetimeSeconds = 7 * 24 * 60 * 60;
     await run("DELETE FROM sessions WHERE expires<=?", now);
     await run(
       "INSERT INTO sessions VALUES(?,?,?)",
       hash(token),
       u.id,
-      now + 604800000,
+      Date.now() + lifetimeSeconds * 1000,
     );
     setHeader(
       "Set-Cookie",
       "vtc=" +
         token +
-        "; HttpOnly; SameSite=Strict; Path=/; Max-Age=604800" +
+        "; HttpOnly; SameSite=Strict; Path=/" +
+        (data.stayLoggedIn === true ? "; Max-Age=" + lifetimeSeconds : "") +
         (secure ? "; Secure" : ""),
     );
     return reply({ ok: true });
@@ -147,7 +149,7 @@ export async function dispatch({
         hash(/^Bearer ([\w-]+)$/.exec(headers.authorization || "")?.[1] || ""),
       )
     : await get(
-        "SELECT u.* FROM users u JOIN sessions s ON s.uid=u.id WHERE s.hash=? AND s.expires>? AND u.status='approved'",
+        "SELECT u.*, s.expires AS sessionExpires FROM users u JOIN sessions s ON s.uid=u.id WHERE s.hash=? AND s.expires>? AND u.status='approved'",
         hash(cookie),
         Date.now(),
       );
@@ -471,6 +473,7 @@ export async function dispatch({
     );
     const admin = user.role === "admin";
     return reply({
+      sessionRemainingMs: Math.max(0, user.sessionExpires - Date.now()),
       user: { id: user.id, name: user.name, role: user.role },
       points,
       rank: user.assigned_rank ?? rank(points),

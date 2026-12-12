@@ -42,10 +42,25 @@ test("membership, manual review, telemetry retries and promotions", async (t) =>
   async function login(name) {
     const res = await api("login", { name, password });
     assert.equal(res.status, 200);
+    assert.doesNotMatch(res.headers.get("set-cookie"), /max-age|expires/i);
     return res.headers.get("set-cookie").split(";")[0];
   }
   const dashboard = async (cookie) =>
     (await api("dashboard", null, cookie)).json();
+  const start = Date.now();
+  const remembered = await api("login", { name: "admin", password, stayLoggedIn: true });
+  const header = remembered.headers.get("set-cookie");
+  assert.match(header, /Max-Age=604800(?:;|$)/);
+  const persistent = header.split(";")[0];
+  const sessions = new DatabaseSync(path.join(dir, "dispatch.sqlite"));
+  const expiry = () => sessions.prepare("SELECT MAX(expires) AS end FROM sessions").get().end;
+  const end = expiry();
+  assert.ok(end >= start + 604800000 && end <= Date.now() + 604800000);
+  assert.ok((await dashboard(persistent)).sessionRemainingMs > 0);
+  assert.equal(expiry(), end);
+  sessions.prepare("UPDATE sessions SET expires=? WHERE expires=?").run(Date.now(), end);
+  sessions.close();
+  assert.equal((await api("dashboard", null, persistent)).status, 401);
   const admin = await login("admin");
   const email = "hauler@gmail.com";
   for (const invalid of [undefined, "driver@example.com", "driver@gmail.com.fake"]) {
