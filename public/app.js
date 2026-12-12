@@ -176,7 +176,7 @@ function overview(container) {
         ? number(data.nextRank.points - data.points) +
             " points to " +
             data.nextRank.name
-        : "Highest rank achieved",
+        : data.assigned ? "Assigned by admin" : "Highest rank achieved",
     ),
     metric(
       "Approved jobs",
@@ -415,9 +415,100 @@ function fleetJobs(container) {
   }
   container.append(box);
 }
+function members(container) {
+  const box = panel("Members");
+  for (const member of data.members) {
+    const row = node("div", undefined, "row member");
+    const info = node("div");
+    const driver = data.leaderboard.find(d => d.id === member.id);
+    info.append(node("strong", member.name), node("p", member.email || "Legacy account", "sub"),
+      node("p", [member.role, member.status, driver?.rank].filter(Boolean).join(" · "), "sub"));
+    row.append(info);
+    if (driver) {
+      const select = node("select");
+      select.setAttribute("aria-label", "Rank for " + member.name);
+      select.add(new Option("Automatic (points)", ""));
+      for (const rank of data.ranks) select.add(new Option(rank, rank));
+      select.value = member.assigned_rank || "";
+      row.append(select, button("Save rank", async () => {
+        await request("member", {id: member.id, rank: select.value || null});
+        await refresh();
+        notice("Rank updated for " + member.name + ".");
+      }));
+    }
+    if (member.id !== data.user.id) row.append(button("Remove", async () => {
+      if (!confirm("Remove " + member.name + " from the fleet? This revokes access and cancels pending jobs. Past deliveries remain on file.")) return;
+      await request("member", {id: member.id, remove: true});
+      await refresh();
+      notice("Removed " + member.name + ".");
+    }, "remove"));
+    box.append(row);
+  }
+  container.append(box);
+}
+let deadlineTimer;
+function recruitment(container) {
+  const grid = node("div", undefined, "stats");
+  const settings = [];
+  for (const team of data.recruitment) {
+    const box = panel(team.name);
+    const status = node("p", team.team + (team.open ? " · Open" : " · Closed"), "overline");
+    box.append(status);
+    if (team.open && team.closes)
+      box.append(node("p", "Closes " + new Date(team.closes).toLocaleString(), "sub"));
+    if (data.user.role === "admin") {
+      const label = node("label", "Open recruitment", "team-toggle");
+      const checkbox = node("input");
+      checkbox.type = "checkbox";
+      checkbox.checked = team.open;
+      label.prepend(checkbox);
+      const until = node("label", "Close automatically (local time, optional)");
+      const date = node("input");
+      date.type = "datetime-local";
+      date.disabled = !team.open;
+      checkbox.onchange = () => { date.disabled = !checkbox.checked; };
+      if (team.open && team.closes) {
+        const end = new Date(team.closes);
+        date.value = new Date(end.getTime()-end.getTimezoneOffset()*60000).toISOString().slice(0,16);
+      }
+      until.append(date);
+      settings.push({team, checkbox, date});
+      box.append(label, until, node("p", "Applicants: " + (team.applicants.map(a => a.name).join(", ") || "None")));
+    } else if (team.applied) box.append(node("p", "Application submitted"));
+    else if (team.open) box.append(button("Apply", async () => {
+      await request("apply", {team:team.team});
+      await refresh();
+      notice("Application submitted to " + team.name + ".");
+    }, "primary"));
+    grid.append(box);
+  }
+  container.append(grid);
+  if (settings.length) container.append(button("Save recruitment settings", async () => {
+    const changes = [];
+    for (const {team,checkbox,date} of settings) {
+      if (checkbox.checked && !date.reportValidity()) return;
+      const closes = checkbox.checked && date.value ? new Date(date.value).getTime() : null;
+      if (closes !== null && closes <= Date.now()) throw new Error("Choose a future closing time for " + team.team + ".");
+      if (team.open !== checkbox.checked || (team.open && closes !== team.closes))
+        changes.push({team:team.team,open:checkbox.checked,closes});
+    }
+    for (const change of changes) await request("recruitment", change);
+    await refresh();
+    notice("Recruitment settings saved.");
+  }, "primary"));
+  const deadlines = data.recruitment.filter(t => t.open && t.closes).map(t => t.closes);
+  if (deadlines.length) deadlineTimer = setTimeout(() => {
+    for (const team of data.recruitment)
+      if (team.closes && team.closes <= Date.now()) team.open = false;
+    if (page === "Recruitment") render();
+  }, Math.min(2147483647, Math.max(0, Math.min(...deadlines)-Date.now())));
+}
 function render() {
+  clearTimeout(deadlineTimer);
   const pages = { Overview: overview, Leaderboard: standings, "Log a job": manual, Tracker: tracker };
   if (data.user.role === "admin") pages["Admin review"] = reviews;
+  if (data.recruitment) pages.Recruitment = recruitment;
+  if (data.user.role === "admin" && data.members) pages.Members = members;
   if (data.user.role === "admin") pages["Fleet jobs"] = fleetJobs;
   if (!pages[page]) page = "Overview";
   const nav = $("#nav"),

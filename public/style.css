@@ -228,12 +228,27 @@ a {
   margin-bottom: 0;
 }
 nav {
+  flex-wrap: wrap;
   display: flex;
   gap: 0.5rem;
   overflow-x: auto;
   border-bottom: 1px solid var(--line);
   margin: 2rem 0 1.5rem;
 }
+.member { flex-wrap: wrap; }
+.member > div { flex: 1 1 14rem; overflow-wrap: anywhere; }
+.member select {
+  font: inherit;
+  background: var(--bg);
+  color: var(--ink);
+  border: 1px solid var(--line);
+  padding: .7rem;
+  border-radius: .5rem;
+}
+.remove { color: #ffb6a8; }
+label.team-toggle { display: flex; align-items: center; gap: .6rem; }
+.team-toggle input { width: 1.2rem; height: 1.2rem; accent-color: var(--orange); }
+.panel label { margin-block: 1rem; }
 nav button {
   white-space: nowrap;
   background: none;

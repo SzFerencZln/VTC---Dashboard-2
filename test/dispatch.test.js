@@ -122,6 +122,27 @@ test("membership, manual review, telemetry retries and promotions", async (t) =>
     admin,
   );
   assert.equal((await dashboard(driver)).points, 0);
-  await api("logout", {}, driver);
+  const member = {id:pending.id,rank:"Fleet Captain"};
+  assert.equal((await api("member",member,driver)).status,403);
+  assert.equal((await api("member",member,admin)).status,200);
+  assert.equal((await dashboard(driver)).rank,"Fleet Captain");
+  await api("member",{id:pending.id,rank:null},admin);
+  assert.equal((await dashboard(driver)).rank,"Recruit");
+  const opening = {team:"HR",open:true,closes:Date.now()+60000};
+  assert.equal((await api("recruitment",opening,driver)).status,403);
+  assert.equal((await api("recruitment",opening,admin)).status,200);
+  assert.equal((await api("apply",{team:"CC"},driver)).status,409);
+  assert.equal((await api("apply",{team:"HR"},driver)).status,200);
+  assert.equal((await dashboard(admin)).recruitment[0].applicants[0].name,"Hauler");
+  const db = new DatabaseSync(path.join(dir,"dispatch.sqlite"));
+  db.exec("UPDATE recruitment SET closes=1");
+  db.close();
+  assert.equal((await dashboard(driver)).recruitment[0].open,false);
+  assert.equal((await api("apply",{team:"HR"},admin)).status,409);
+  const remove = {id:pending.id,remove:true};
+  assert.equal((await api("member",remove,driver)).status,403);
+  assert.equal((await api("member",remove,admin)).status,200);
+  assert.equal((await dashboard(admin)).members.length,1);
+  assert.equal((await api("login",{email,password})).status,403);
   assert.equal((await api("dashboard", null, driver)).status, 401);
 });

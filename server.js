@@ -57,6 +57,29 @@ const ranks = [
   [15000, "Fleet Captain"],
   [50000, "Roadmaster"],
 ];
+if (!all("PRAGMA table_info(users)").some(column => column.name === "assigned_rank")) {
+  db.exec("ALTER TABLE users ADD COLUMN assigned_rank TEXT");
+}
+const teams = { HR: "Human Resources", CC: "Convoy Control", ET: "Event Team" };
+db.exec(`CREATE TABLE IF NOT EXISTS recruitment(team TEXT PRIMARY KEY, enabled INTEGER, closes INTEGER);
+CREATE TABLE IF NOT EXISTS applications(team TEXT, uid INTEGER, PRIMARY KEY(team,uid));
+CREATE TRIGGER IF NOT EXISTS revoke_member AFTER UPDATE OF status ON users
+WHEN NEW.status='removed' BEGIN
+  DELETE FROM sessions WHERE uid=NEW.id;
+  DELETE FROM applications WHERE uid=NEW.id;
+  UPDATE jobs SET status='deleted' WHERE uid=NEW.id AND status='pending';
+END;`);
+function openings(uid, admin) {
+  return Object.entries(teams).map(([team,name]) => {
+    const row = get("SELECT * FROM recruitment WHERE team=?",team);
+    return {
+      team, name, closes: row?.closes ?? null,
+      open: Boolean(row?.enabled && (!row.closes || row.closes > Date.now())),
+      applied: Boolean(get("SELECT 1 FROM applications WHERE team=? AND uid=?",team,uid)),
+      applicants: admin ? all("SELECT name FROM applications JOIN users ON users.id=applications.uid WHERE team=? ORDER BY name",team) : []
+    };
+  });
+}
 const rank = (points) =>
   ranks.findLast(([threshold]) => points >= threshold)[1];
 function fail(status, message) {
@@ -239,6 +262,38 @@ const server = http.createServer(async (req, res) => {
       );
       return reply({ ok: true });
     }
+    if (route === "POST /api/member") {
+      if (user.role !== "admin") fail(403, "Admin required.");
+      if (!Number.isSafeInteger(data.id)) fail(400, "Invalid member.");
+      if (data.remove === true) {
+        if (data.id === user.id) fail(400, "You cannot remove your own account.");
+        if (!run("UPDATE users SET status='removed',token=NULL WHERE id=? AND status!='removed'",data.id).changes)
+          fail(404, "Member unavailable.");
+      } else {
+        if (data.rank !== null && !ranks.some(([,name]) => name === data.rank))
+          fail(400, "Invalid rank.");
+        if (!run("UPDATE users SET assigned_rank=? WHERE id=? AND status='approved'",data.rank,data.id).changes)
+          fail(404, "Member unavailable.");
+      }
+      return reply({ok:true});
+    }
+    if (route === "POST /api/recruitment") {
+      if (user.role !== "admin") fail(403, "Admin required.");
+      const {team,open,closes} = data;
+      if (typeof team !== "string" || !Object.hasOwn(teams,team) || typeof open !== "boolean")
+        fail(400, "Invalid team settings.");
+      if (closes !== null && (!Number.isSafeInteger(closes) || closes <= Date.now() || closes > 8640000000000000))
+        fail(400, "Choose a future closing time.");
+      run("INSERT OR REPLACE INTO recruitment(team,enabled,closes) VALUES(?,?,?)",team,Number(open),open ? closes : null);
+      return reply({ok:true});
+    }
+    if (route === "POST /api/apply") {
+      const team = field(data.team,2);
+      if (!run(`INSERT OR IGNORE INTO applications(team,uid)
+          SELECT team,? FROM recruitment WHERE team=? AND enabled=1 AND (closes IS NULL OR closes>?)`,
+          user.id,team,Date.now()).changes) fail(409,"Recruitment closed or already applied.");
+      return reply({ok:true});
+    }
     if (route === "POST /api/delete-job") {
       if (user.role !== "admin") fail(403, "Admin required.");
       if (!Number.isSafeInteger(data.id) || data.id < 1) fail(400, "Invalid job.");
@@ -272,7 +327,7 @@ const server = http.createServer(async (req, res) => {
       monday.setUTCDate(monday.getUTCDate() - (monday.getUTCDay()+6)%7);
       const weekStart = monday.getTime()/1000;
       const leaderboard = all(
-        `SELECT u.id,u.name, COUNT(j.id) jobs, COALESCE(SUM(j.meters),0) meters,
+        `SELECT u.id,u.name,u.assigned_rank, COUNT(j.id) jobs, COALESCE(SUM(j.meters),0) meters,
           COUNT(j.id) FILTER (WHERE j.logged_at >= ? AND j.logged_at < ?) weeklyJobs,
           COALESCE(SUM(j.meters) FILTER (WHERE j.logged_at >= ? AND j.logged_at < ?),0) weeklyMeters
          FROM users u LEFT JOIN jobs j ON j.uid=u.id AND j.status='approved'
@@ -280,7 +335,7 @@ const server = http.createServer(async (req, res) => {
         weekStart,weekStart+604800,weekStart,weekStart+604800
       ).map(row => {
         const points = Math.floor(row.meters/1000);
-        return {...row, points, rank: rank(points)};
+        return {...row, points, rank: row.assigned_rank ?? rank(points)};
       });
       const { points } = leaderboard.find((row) => row.id === user.id);
       const next = ranks.find(([threshold]) => threshold > points);
@@ -292,8 +347,12 @@ const server = http.createServer(async (req, res) => {
       return reply({
         user: { id: user.id, name: user.name, role: user.role },
         points,
-        rank: rank(points),
-        nextRank: next ? { name: next[1], points: next[0] } : null,
+        rank: user.assigned_rank ?? rank(points),
+        assigned: Boolean(user.assigned_rank),
+        nextRank: next && !user.assigned_rank ? { name: next[1], points: next[0] } : null,
+        members: admin ? all("SELECT id,name,email,role,status,assigned_rank FROM users WHERE status!='removed' ORDER BY name") : [],
+        ranks: ranks.map(([,name]) => name),
+        recruitment: openings(user.id,admin),
         jobs,
         leaderboard,
         weekStart: monday.toISOString().slice(0,10),
