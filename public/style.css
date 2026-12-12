@@ -135,6 +135,72 @@ main {
 .security-grid .panel { min-width: 0; overflow-wrap: anywhere; }
 .security-grid form label { margin: 0; }
 .security-grid form p:empty { display: none; }
+.security-grid.settings-layout {
+  grid-template-columns: minmax(15rem, 19rem) minmax(0, 1fr);
+  gap: 0;
+  align-items: stretch;
+  background: var(--card);
+  border: 1px solid var(--line);
+  border-radius: .85rem;
+}
+.settings-layout .panel {
+  padding: clamp(1.25rem, 3.5vw, 3rem);
+  border: 0;
+  background: transparent;
+}
+.settings-layout .panel > * { max-width: 39rem; }
+.settings-layout .panel > h2 { font-size: clamp(1.4rem, 2.4vw, 1.8rem); }
+.settings-layout .panel > p { margin: .5rem 0 1.5rem; }
+.settings-layout form > button { justify-self: start; padding-inline: 1.35rem; }
+.settings-layout select {
+  width: 100%;
+  min-width: 0;
+  color: var(--ink);
+  background: var(--bg);
+  border: 1px solid var(--line);
+  border-radius: .45rem;
+  font: inherit;
+  padding: .8rem;
+}
+.settings-picker { display: none; }
+.settings-menu {
+  background: #1e1915;
+  border-right: 1px solid var(--line);
+  border-radius: .85rem 0 0 .85rem;
+  padding: 1.5rem .85rem;
+}
+.settings-menu .overline { display: block; margin: .5rem .85rem .75rem; }
+.settings-menu button + .overline { border-top: 1px solid var(--line); padding-top: 1.5rem; margin-top: 1.25rem; }
+.settings-menu button {
+  display: flex;
+  align-items: center;
+  gap: .75rem;
+  text-align: left;
+  width: 100%;
+  padding: .85rem;
+  border: none;
+  margin-block: .2rem;
+  background: transparent;
+  color: #d3cbc3;
+}
+.settings-menu svg {
+  width: 1.2rem;
+  flex: none;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.7;
+  stroke-linejoin: round;
+  stroke-linecap: round;
+}
+.settings-menu button:hover { background: #332b25; }
+.settings-menu button[aria-pressed=true] { color: var(--orange); background: #422d1d; }
+@media (max-width: 760px) {
+  .security-grid.settings-layout { display: block; padding: 1rem; }
+  .settings-menu { display: none; }
+  .settings-layout .settings-picker { display: block; color: var(--orange); font-weight: 600; }
+  .settings-layout .panel { padding: 1.5rem 0 .25rem; }
+  .settings-layout form > button { justify-self: stretch; }
+}
 .privacy-entry, .erase-account { border-top: 1px solid var(--line); padding: 1rem 0; margin-top: 1rem; }
 .privacy-entry p { white-space: pre-wrap; margin: .5rem 0; }
 .privacy-entry form { margin-top: 1rem; }

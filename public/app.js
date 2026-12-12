@@ -146,6 +146,7 @@ function checkExpiry() {
 document.addEventListener("visibilitychange", checkExpiry);
 window.addEventListener("pageshow", checkExpiry);
 function showAuth() {
+  settingsSection = "password";
   restoreResetForm();
   clearTimeout(expiryTimer);
   $("#auth-form").elements.stayLoggedIn.checked = false;
@@ -879,10 +880,9 @@ function privacyForm(box,title,submit,destructive=false) {
   box.append(form);
   return send;
 }
-function memberPrivacy(root, factor) {
+function memberPrivacy(factor) {
   const tools = panel("Your data");
   const requests = panel("Privacy requests");
-  root.append(tools,requests);
   function identity(send) {
     const pass = inputField("Current password","password","password");
     pass.querySelector("input").autocomplete = "current-password";
@@ -939,6 +939,7 @@ function memberPrivacy(root, factor) {
     if (!result.requests.length) history.append(node("p","No requests yet."));
   }
   void load().catch(error=>{history.textContent=error.message;});
+  return {tools,requests};
 }
 function adminPrivacy(container) {
   const root = node("div",undefined,"security-grid");
@@ -988,8 +989,55 @@ function adminPrivacy(container) {
   }
   void load().catch(error=>{root.textContent=error.message;});
 }
+let settingsSection = "password";
+function settingsLayout(root,panels) {
+  const sections = [
+    ["password","Password","M3 11h18v10H3z M7 11V7a5 5 0 0 1 10 0v4 M12 15v2"],
+    ["factor","Two-factor authentication","M12 2 3 6v5q0 7 9 11 9-4 9-11V6Z M8 12l3 3 5-6"],
+    ["email","Recovery email","M2 5h20v14H2z M2 6l10 7L22 6"],
+    ["sessions","Active sessions","M2 3h20v14H2z M12 17v4 M7 21h10"],
+    ["tools","Your data","M12 2v13 M7 10l5 5 5-5 M3 15v6h18v-6"],
+    ["requests","Privacy requests","M3 4h18v13H9l-6 5Z M8 9h8 M8 13h5"],
+  ];
+  const menu = node("div",undefined,"settings-menu");
+  menu.setAttribute("role","group");
+  menu.setAttribute("aria-label","Account settings");
+  const picker = node("select",undefined,"settings-picker");
+  picker.setAttribute("aria-label","Settings section");
+  const controls = new Map();
+  function choose(key) {
+    settingsSection = key;
+    picker.value = key;
+    for (const [id,control] of controls) {
+      panels[id].hidden = id !== key;
+      control.setAttribute("aria-pressed",String(id === key));
+    }
+  }
+  for (const [key,label,path] of sections) {
+    if (key === "password" || key === "tools")
+      menu.append(node("span",key === "password" ? "Sign-in & security" : "Privacy","overline"));
+    const control = node("button",label);
+    control.type = "button";
+    const icon = document.createElementNS("http://www.w3.org/2000/svg","svg");
+    icon.setAttribute("viewBox","0 0 24 24");
+    icon.setAttribute("aria-hidden","true");
+    const stroke = document.createElementNS(icon.namespaceURI,"path");
+    stroke.setAttribute("d",path);
+    icon.append(stroke);
+    control.prepend(icon);
+    panels[key].id = "settings-"+key;
+    control.setAttribute("aria-controls",panels[key].id);
+    control.onclick = () => choose(key);
+    menu.append(control);
+    controls.set(key,control);
+    picker.add(new Option(label,key));
+  }
+  picker.onchange = () => choose(picker.value);
+  choose(settingsSection);
+  root.replaceChildren(menu,picker,...Object.values(panels));
+}
 function securityPanel(container) {
-  const root = node("div", undefined, "security-grid");
+  const root = node("div", undefined, "security-grid settings-layout");
   root.append(node("p","Loading account security…"));
   container.append(root);
   const update = (action, fields = {}) => request("security", {action,...fields});
@@ -1039,8 +1087,8 @@ function securityPanel(container) {
     const password = panel("Change password");
     const sessions = panel("Active sessions");
     restoreResetForm();
-    root.replaceChildren(factor,email,password,sessions);
-    memberPrivacy(root,info.factor);
+    const {tools,requests} = memberPrivacy(info.factor);
+    settingsLayout(root,{password,factor,email,sessions,tools,requests});
     factor.append(node("span",info.factor ? "Enabled" : "Off","overline"));
     if (info.factor) {
       factor.append(node("p","Sign-in requires your password and a fresh 6-digit authenticator code. Turning this off signs out every browser."));
