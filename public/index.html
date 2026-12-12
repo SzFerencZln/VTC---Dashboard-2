@@ -36,11 +36,11 @@
           <p id="auth-help">Sign in to track deliveries and view your rank.</p>
           <form id="auth-form">
             <label
-              >Username<input
+              ><span id="identity-label">Gmail address or existing username</span><input
                 name="name"
                 autocomplete="username"
                 required /></label
-            ><label
+            ><label id="gmail-field" hidden>Gmail address<input name="email" type="email" autocomplete="email" placeholder="driver@gmail.com" required disabled /></label><label
               >Password<input
                 name="password"
                 type="password"

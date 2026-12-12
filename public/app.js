@@ -60,13 +60,16 @@ async function request(path, body) {
 function selectMode(value) {
   mode = value;
   const registering = value === "register";
+  $("#identity-label").textContent = registering ? "Public driver name" : "Gmail address or existing username";
+  $("#gmail-field").hidden = !registering;
+  $("#auth-form").elements.email.disabled = !registering;
   $("#login-tab").setAttribute("aria-pressed", !registering);
   $("#register-tab").setAttribute("aria-pressed", registering);
   $("#auth-heading").textContent = registering
     ? "Join the fleet"
     : "Driver sign-in";
   $("#auth-help").textContent = registering
-    ? "An administrator reviews each registration before you can sign in."
+    ? "Use a Gmail address and create a separate dashboard password. An admin must approve your registration."
     : "Sign in to track deliveries and view your rank.";
   $("#auth-submit").textContent = registering
     ? "Request registration"
@@ -96,6 +99,8 @@ $("#auth-form").onsubmit = (event) => {
     await request(mode, Object.fromEntries(new FormData(form)));
     form.elements.password.value = "";
     if (registering) {
+      form.elements.name.value = form.elements.email.value;
+      form.elements.email.value = "";
       selectMode("login");
       notice(
         "Registration submitted. You can sign in once an administrator approves you.",

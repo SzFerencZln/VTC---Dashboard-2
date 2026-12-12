@@ -19,6 +19,10 @@ CREATE TABLE IF NOT EXISTS jobs(id INTEGER PRIMARY KEY,uid INTEGER NOT NULL,orig
 const get = (sql, ...args) => db.prepare(sql).get(...args);
 const all = (sql, ...args) => db.prepare(sql).all(...args);
 const run = (sql, ...args) => db.prepare(sql).run(...args);
+if (!all("PRAGMA table_info(users)").some(column => column.name === "email")) {
+  db.exec("ALTER TABLE users ADD COLUMN email TEXT COLLATE NOCASE");
+}
+db.exec("CREATE UNIQUE INDEX IF NOT EXISTS users_email ON users(email)");
 if (!all("PRAGMA table_info(jobs)").some(column => column.name === "logged_at")) {
   db.exec("ALTER TABLE jobs ADD COLUMN logged_at INTEGER");
 }
@@ -121,8 +125,7 @@ const server = http.createServer(async (req, res) => {
     const data = req.method === "POST" ? await body(req) : {};
     const route = req.method + " " + url;
     if (route === "POST /api/login" || route === "POST /api/register") {
-      const name = field(data.name, 50),
-        password = data.password;
+      const password = data.password;
       if (typeof password !== "string" || password.length > 256)
         fail(400, "Invalid password.");
       const key = req.socket.remoteAddress,
@@ -133,17 +136,26 @@ const server = http.createServer(async (req, res) => {
       if (++attempts.get(key).count > 30)
         fail(429, "Too many attempts. Try again in a minute.");
       if (url.endsWith("/register")) {
+        const name = field(data.name, 50);
+        const email = field(data.email || "", 254).toLowerCase();
+        if (!/^[a-z0-9]+(?:\.[a-z0-9]+)*(?:\+[a-z0-9._-]+)?@gmail\.com$/.test(email))
+          fail(400, "Enter a valid @gmail.com address.");
+        if (name.includes("@")) fail(400, "Choose a public driver name without @.");
+        if (get("SELECT id FROM users WHERE email=? OR name=?", email, email))
+          fail(409, "Email unavailable.");
         if (password.length < 8) fail(400, "Use at least 8 characters.");
         if (get("SELECT id FROM users WHERE name=?", name))
           fail(409, "Name unavailable.");
         run(
-          "INSERT INTO users(name,password,role,status) VALUES(?,?,'driver','pending')",
+          "INSERT INTO users(name,email,password,role,status) VALUES(?,?,?,'driver','pending')",
           name,
+          email,
           passwordHash(password),
         );
         return reply({ status: "pending" }, 201);
       }
-      const u = get("SELECT * FROM users WHERE name=?", name);
+      const login = field(data.email ?? data.name, 254);
+      const u = get("SELECT * FROM users WHERE email=? OR (email IS NULL AND name=?)", login, login);
       if (
         !u ||
         !timingSafeEqual(
@@ -151,7 +163,7 @@ const server = http.createServer(async (req, res) => {
           Buffer.from(passwordHash(password, u.password.split(":")[0])),
         )
       )
-        fail(401, "Incorrect name or password.");
+        fail(401, "Incorrect Gmail address, legacy username or password.");
       if (u.status !== "approved") fail(403, "Registration " + u.status + ".");
       const token = secret();
       run("DELETE FROM sessions WHERE expires<=?", now);

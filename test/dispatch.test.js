@@ -46,11 +46,16 @@ test("membership, manual review, telemetry retries and promotions", async (t) =>
   const dashboard = async (cookie) =>
     (await api("dashboard", null, cookie)).json();
   const admin = await login("admin");
+  const email = "hauler@gmail.com";
+  for (const invalid of [undefined, "driver@example.com", "driver@gmail.com.fake"]) {
+    assert.equal((await api("register", { name: "Hauler", email: invalid, password })).status, 400);
+  }
   assert.equal(
-    (await api("register", { name: "Hauler", password, role: "admin" })).status,
+    (await api("register", { name: "Hauler", email, password, role: "admin" })).status,
     201,
   );
-  assert.equal((await api("login", { name: "Hauler", password })).status, 403);
+  assert.equal((await api("login", { email, password })).status, 403);
+  assert.equal((await api("register", { name: "Other", email: email.toUpperCase(), password })).status, 409);
   const [pending] = (await dashboard(admin)).pendingUsers;
   assert.equal(
     (
@@ -62,7 +67,8 @@ test("membership, manual review, telemetry retries and promotions", async (t) =>
     ).status,
     200,
   );
-  const driver = await login("Hauler");
+  assert.equal((await api("login", { name: "Hauler", password })).status, 401);
+  const driver = await login(email.toUpperCase());
   const job = {
     origin: "Paris",
     destination: "Berlin",
