@@ -1,7 +1,7 @@
-﻿# Windows driver tracker
+# Windows driver tracker
 
-1. Close ETS2/ATS. Download the tracker folder (or extract the dashboard's tracker ZIP). In Windows PowerShell, run `.\Install.ps1`. If Windows marked the downloaded archive as internet content, use **Properties → Unblock** on the archive before extraction. No Node or .NET SDK is required.
-2. Enter the fleet dashboard URL and the personal tracker token from your approved account. The installer locates Steam libraries, preserves existing plugins, and installs the pinned [RenCloud SCS telemetry plugin v1.12.1](https://github.com/RenCloud/scs-sdk-plugin/releases/tag/V.1.12.1) only where missing. For another library, pass `-GameDirectory "D:\Games\Euro Truck Simulator 2"`. If the game directory denies writes, install the release's **Win64** DLL into the game's **bin/win_x64/plugins** folder with appropriate permissions, then rerun the tracker installer as your regular Windows user.
+1. Close ETS2 and ATS. On the Tracker tab click Download for Windows, then double-click NorrFoodSetup.exe.
+2. Click Create pairing code, then Copy pairing code. Paste it into the installer and click Install. The code is private and includes your dashboard address and key. Setup detects Steam games automatically. If detection fails, choose the game folder containing the bin directory.
 3. Start the game normally or through TruckersMP and accept the game's SDK prompt. The watcher starts at sign-in, detects the game automatically and reads revision-12 shared memory. It tracks ETS2 and ATS, including single-player: it does not certify multiplayer presence. Use one game at a time.
 4. Finish a freight delivery. Only the simulator's delivery event creates a job; cancelling or simply closing the game doesn't count. The tracker sends driven kilometres rounded to the nearest metre, not route-planner distance. Uploads retry if the server is offline; repeated deliveries in the queue retain their original event ID. The browser does not need to be open. If a tracker was not running for the delivery event, submit it manually for review.
 

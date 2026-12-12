@@ -158,6 +158,7 @@ const staticFiles = new Map([
   ["/road.jpg", ["public/road.jpg", "image/jpeg"]],
   ["/tracker-guide", ["tracker/README.md", "text/plain"]],
   ["/tracker.zip", ["public/tracker.zip", "application/zip"]],
+  ["/NorrFoodSetup.exe", ["public/NorrFoodSetup.exe", "application/octet-stream"]],
 ]);
 const attempts = new Map();
 const server = http.createServer(async (req, res) => {
@@ -256,7 +257,7 @@ const server = http.createServer(async (req, res) => {
     }
     const cookie =
       /(?:^|;\s*)vtc=([\w-]+)/.exec(req.headers.cookie || "")?.[1] || "";
-    const tracked = route === "POST /api/tracked";
+    const tracked = route === "POST /api/tracked" || route === "POST /api/check-tracker";
     const user = tracked
       ? get(
           "SELECT * FROM users WHERE token=? AND status='approved'",
@@ -279,6 +280,7 @@ const server = http.createServer(async (req, res) => {
       );
       return reply({ ok: true });
     }
+    if (route === "POST /api/check-tracker") return reply({ok:true});
     if (route === "POST /api/token") {
       const token = secret();
       run("UPDATE users SET token=? WHERE id=?", hash(token), user.id);

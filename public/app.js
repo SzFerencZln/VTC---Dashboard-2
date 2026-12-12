@@ -294,26 +294,27 @@ function tracker(container) {
   const box = panel("Connect your tracker", "tracker-help"),
     steps = node("ol");
   steps.append(
-    node("li", "Generate a personal tracker key for this driver."),
+    node("li", "Close ETS2 and ATS, then download and open NorrFoodSetup.exe on your gaming PC."),
     node(
       "li",
-      "Follow the Windows setup guide on the computer where you play.",
+      "Create a pairing code below. Paste it into the installer and click Install.",
     ),
     node(
       "li",
-      "Launch the game normally. The installed tracker records completed deliveries automatically.",
+      "Start the game and accept the SDK prompt. The tracker starts automatically at Windows sign-in.",
     ),
   );
   const guide = node("a", "Windows setup guide");
   guide.href = "/tracker-guide";
-  const download = node("a", "Download tracker");
-  download.href = "/tracker.zip";
-  download.download = "tracker.zip";
+  const download = node("a", "Download for Windows", "primary");
+  download.href = "/NorrFoodSetup.exe";
+  download.download = "NorrFoodSetup.exe";
   const actions = node("div", undefined, "actions"),
     output = node("div");
   actions.append(
+    download,
     button(
-      "Generate tracker key",
+      "Create pairing code",
       async () => {
         if (
           !confirm(
@@ -322,26 +323,25 @@ function tracker(container) {
         )
           return;
         const result = await request("token", {});
-        const label = node("label", "Your personal tracker key"),
+        const label = node("label", "Private pairing code"),
           key = node("input");
         key.id = "token-value";
         key.readOnly = true;
-        key.value = result.token;
+        key.value = location.origin + "#" + result.token;
         label.append(key);
         output.replaceChildren(
           label,
-          button("Copy key", async () => {
+          button("Copy pairing code", async () => {
             key.select();
             if (navigator.clipboard) {
               await navigator.clipboard.writeText(key.value);
-              notice("Key copied.");
+              notice("Pairing code copied.");
             } else notice("Press Ctrl+C to copy the selected key.");
           }),
         );
       },
       "primary",
     ),
-    download,
     guide,
   );
   box.append(steps, actions, output);

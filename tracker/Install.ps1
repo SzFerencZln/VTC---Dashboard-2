@@ -1,5 +1,13 @@
 ﻿param([string]$Dashboard,[string[]]$GameDirectory)
 $ErrorActionPreference = 'Stop'
+$setupMode = $Dashboard -eq 'DesktopSetup'
+if ($setupMode) {
+    $Dashboard = [Console]::ReadLine()
+    $key = [Console]::ReadLine()
+    $custom = [Console]::ReadLine()
+    if ($custom) { $GameDirectory = @($custom) }
+    if (Get-Process -Name eurotrucks2,amtrucks -ErrorAction SilentlyContinue) { throw 'Close ETS2 and ATS before installing.' }
+}
 if (!$Dashboard) { $Dashboard = Read-Host 'Dashboard URL (example: https://vtc.example.com)' }
 $uri = [uri]$Dashboard
 if (!$uri.IsAbsoluteUri -or $uri.UserInfo -or $uri.Query -or $uri.Fragment -or
@@ -7,6 +15,13 @@ if (!$uri.IsAbsoluteUri -or $uri.UserInfo -or $uri.Query -or $uri.Fragment -or
     throw 'Use an HTTPS dashboard URL (or HTTP on localhost).'
 }
 
+if ($setupMode) {
+    try {
+        $check = Invoke-RestMethod "$Dashboard/api/check-tracker" -Method Post -ContentType 'application/json' -Body '{}' -Headers @{Authorization="Bearer $key"} -TimeoutSec 12 -MaximumRedirection 0
+        if (!$check.ok) { throw 'Invalid response' }
+    } catch { throw 'Could not verify pairing. Check your connection and copy the latest pairing code.' }
+    $token = ConvertTo-SecureString $key -AsPlainText -Force
+}
 if (!$GameDirectory) {
     $steam = (Get-ItemProperty 'HKCU:/Software/Valve/Steam' -ErrorAction SilentlyContinue).SteamPath
     if ($steam) {
@@ -23,7 +38,7 @@ if (!$GameDirectory) {
         })
     }
 }
-if (!$GameDirectory) { throw 'No game found. Run again with -GameDirectory and the path to your installed game.' }
+if (!$GameDirectory) { throw 'No game found. Select your Euro Truck Simulator 2 or American Truck Simulator folder.' }
 $release = 'https://github.com/RenCloud/scs-sdk-plugin/releases/download/V.1.12.1/release_v_1_12_1.zip'
 foreach ($folder in $GameDirectory) {
     $bin = Join-Path $folder 'bin/win_x64'
@@ -55,7 +70,7 @@ if (Test-Path "$profileDir/deliveries.json") {
     $old = Get-Content "$profileDir/deliveries.json" -Raw | ConvertFrom-Json
     if ($old.queue.Count -or $old.active) { throw 'Finish the current job and let queued deliveries upload before pairing again.' }
 }
-$token = Read-Host 'Paste your dashboard tracker token' -AsSecureString
+if (!$setupMode) { $token = Read-Host 'Paste your dashboard tracker token' -AsSecureString }
 if (!$token.Length) { throw 'A tracker token is required.' }
 @{ dashboard = $Dashboard.TrimEnd('/'); token = ConvertFrom-SecureString $token } |
     ConvertTo-Json | Set-Content "$profileDir/config.json" -Encoding UTF8

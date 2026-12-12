@@ -97,6 +97,8 @@ test("membership, manual review, telemetry retries and promotions", async (t) =>
   assert.equal(previousWeek.jobs, 1);
   assert.equal(previousWeek.weeklyJobs, 0);
   const { token } = await (await api("token", {}, driver)).json();
+  assert.equal((await api("check-tracker", {}, "", token)).status, 200);
+  assert.equal((await api("check-tracker", {}, "", "invalid")).status, 401);
   const delivery = { ...job, event: "delivery-1" };
   assert.equal((await api("tracked", delivery, driver)).status, 401);
   for (let i = 0; i < 2; i++)

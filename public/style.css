@@ -199,6 +199,12 @@ button:disabled {
   opacity: 0.55;
   cursor: wait;
 }
+.tracker-help a.primary {
+  display: inline-block;
+  padding: .8rem 1rem;
+  border-radius: .5rem;
+  text-decoration: none;
+}
 .primary {
   background: var(--orange);
   border-color: var(--orange);
