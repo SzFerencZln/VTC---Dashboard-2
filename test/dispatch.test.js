@@ -206,6 +206,18 @@ test("membership, manual review, telemetry retries and promotions", async (t) =>
   assert.equal((await dashboard(admin)).recruitment[0].applicants[0].status,"accepted");
   assert.equal((await api("team",{...decision,team:"CC",action:"assign"},admin)).status,200);
   assert.equal((await dashboard(driver)).recruitment[1].application,"accepted");
+  const applicant = {name:"NewDriver",email:"newdriver@gmail.com",password,
+    profile:"NewDriverTMP",experience:"First VTC",motivation:"Convoys",availability:"Weekends"};
+  assert.equal((await api("driver-application",{...applicant,profile:" "})).status,400);
+  assert.equal((await api("driver-application",applicant)).status,201);
+  assert.equal((await api("login",{email:applicant.email,password})).status,403);
+  const [submitted] = (await dashboard(admin)).pendingUsers;
+  assert.equal(JSON.parse(submitted.driver_application).profile,applicant.profile);
+  assert.deepEqual((await dashboard(driver)).pendingUsers,[]);
+  assert.equal((await api("review",{kind:"user",id:submitted.id,status:"approved"},admin)).status,200);
+  const newDriver = await login(applicant.email);
+  assert.equal((await dashboard(newDriver)).user.role,"driver");
+  assert.equal((await api("member",{id:submitted.id,remove:true},admin)).status,200);
   const remove = {id:pending.id,remove:true};
   assert.equal((await api("member",remove,driver)).status,403);
   assert.equal((await api("member",remove,admin)).status,200);

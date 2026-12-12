@@ -32,6 +32,7 @@
           <div class="switch">
             <button id="login-tab" aria-pressed="true">Sign in</button
             ><button id="register-tab" aria-pressed="false">Register</button>
+            <button id="apply-tab" aria-pressed="false">Apply</button>
           </div>
           <h2 id="auth-heading">Driver sign-in</h2>
           <p id="auth-help">Sign in to track deliveries and view your rank.</p>
@@ -48,6 +49,13 @@
                 autocomplete="current-password"
                 required /></label
             >
+            <fieldset id="driver-fields" hidden disabled>
+              <legend>Driver application</legend>
+              <label>TruckersMP username or ID<input name="profile" maxlength="100" required /></label>
+              <label>Driving experience (beginners welcome)<textarea name="experience" maxlength="1000" required></textarea></label>
+              <label>Why do you want to join NorrFood Express?<textarea name="motivation" maxlength="1000" required></textarea></label>
+              <label>Availability and time zone<input name="availability" maxlength="300" required /></label>
+            </fieldset>
             <label class="team-toggle" id="stay-field">
               <input type="checkbox" name="stayLoggedIn" autocomplete="off" />
               Stay logged in for 7 days

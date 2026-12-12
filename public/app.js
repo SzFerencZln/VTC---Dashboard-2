@@ -59,14 +59,18 @@ async function request(path, body) {
 }
 function selectMode(value) {
   mode = value;
-  const registering = value === "register";
+  const applying = value === "driver-application";
+  const registering = value !== "login";
+  $("#driver-fields").hidden = !applying;
+  $("#driver-fields").disabled = !applying;
+  $("#apply-tab").setAttribute("aria-pressed", applying);
   $("#identity-label").textContent = registering ? "Public driver name" : "Gmail address or existing username";
   $("#gmail-field").hidden = !registering;
   $("#stay-field").hidden = registering;
   $("#auth-form").elements.stayLoggedIn.disabled = registering;
   $("#auth-form").elements.email.disabled = !registering;
   $("#login-tab").setAttribute("aria-pressed", !registering);
-  $("#register-tab").setAttribute("aria-pressed", registering);
+  $("#register-tab").setAttribute("aria-pressed", value === "register");
   $("#auth-heading").textContent = registering
     ? "Join the fleet"
     : "Driver sign-in";
@@ -79,6 +83,11 @@ function selectMode(value) {
   $("#auth-form").elements.password.autocomplete = registering
     ? "new-password"
     : "current-password";
+  if (applying) {
+    $("#auth-heading").textContent = "Apply to be a driver";
+    $("#auth-help").textContent = "New drivers can apply and request an account in one step. Create a dashboard password of at least 8 characters. An admin will review your answers before you can sign in.";
+    $("#auth-submit").textContent = "Send driver application";
+  }
   notice();
 }
 let expiryTimer, deadline;
@@ -110,21 +119,24 @@ function showAuth() {
 }
 $("#login-tab").onclick = () => selectMode("login");
 $("#register-tab").onclick = () => selectMode("register");
+$("#apply-tab").onclick = () => selectMode("driver-application");
 $("#auth-form").onsubmit = (event) => {
   event.preventDefault();
   const form = event.target;
-  const registering = mode === "register";
+  const registering = mode !== "login";
+  const applying = mode === "driver-application";
   perform($("#auth-submit"), async () => {
     const fields = Object.fromEntries(new FormData(form));
     if (!registering) fields.stayLoggedIn = form.elements.stayLoggedIn.checked;
     const result = await request(mode, fields);
     form.elements.password.value = "";
     if (registering) {
+      for (const field of $("#driver-fields").elements) field.value = "";
       form.elements.name.value = form.elements.email.value;
       form.elements.email.value = "";
       selectMode("login");
       notice(
-        "Registration submitted. " + (result.mailConfigured ? "Confirmation email queued. " : "Email delivery is unavailable. ") + "An admin must approve your account before sign-in.",
+        (applying ? "Driver application sent. " : "Registration submitted. ") + (result.mailConfigured ? "Confirmation email queued. " : "Email delivery is unavailable. ") + "An admin must approve your account before sign-in.",
       );
     } else await refresh();
   });
@@ -375,7 +387,7 @@ function reviews(container) {
   const columns = node("div", undefined, "columns");
   for (const [kind, title, items] of [
     ["job", "Manual jobs", data.pendingJobs],
-    ["user", "Registrations", data.pendingUsers],
+    ["user", "Registrations & driver applications", data.pendingUsers],
   ]) {
     const box = panel(title);
     if (!items.length) box.append(node("p", "Nothing awaiting review."));
@@ -384,6 +396,18 @@ function reviews(container) {
         info = node("div"),
         actions = node("div", undefined, "actions");
       info.append(node("strong", item.name));
+      if (item.driver_application) {
+        const answers = JSON.parse(item.driver_application);
+        info.append(node("p", "Driver application", "overline"));
+        const details = node("details", undefined, "driver-answers");
+        details.append(node("summary", "View application"));
+        for (const [label, answer] of [
+          ["Gmail", item.email], ["TruckersMP", answers.profile],
+          ["Driving experience", answers.experience], ["Why join us?", answers.motivation],
+          ["Availability", answers.availability],
+        ]) details.append(node("strong", label), node("p", answer));
+        info.append(details);
+      }
       if (kind === "job")
         info.append(
           node(

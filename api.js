@@ -70,7 +70,8 @@ export async function dispatch({
       };
     });
   }
-  if (route === "POST /api/login" || route === "POST /api/register") {
+  const applying = route === "POST /api/driver-application";
+  if (applying || route === "POST /api/login" || route === "POST /api/register") {
     const password = data.password;
     if (typeof password !== "string" || password.length > 256)
       fail(400, "Invalid password.");
@@ -81,7 +82,13 @@ export async function dispatch({
       attempts.set(key, { count: 0, until: now + 60000 });
     if (++attempts.get(key).count > 30)
       fail(429, "Too many attempts. Try again in a minute.");
-    if (route === "POST /api/register") {
+    if (applying || route === "POST /api/register") {
+      const application = applying ? JSON.stringify({
+        profile: field(data.profile, 100),
+        experience: field(data.experience, 1000),
+        motivation: field(data.motivation, 1000),
+        availability: field(data.availability, 300),
+      }) : null;
       const name = field(data.name, 50);
       const email = field(data.email || "", 254).toLowerCase();
       if (
@@ -98,10 +105,11 @@ export async function dispatch({
       if (await get("SELECT id FROM users WHERE name=?", name))
         fail(409, "Name unavailable.");
       await run(
-        "INSERT INTO users(name,email,password,role,status) VALUES(?,?,?,'driver','pending')",
+        "INSERT INTO users(name,email,password,role,status,driver_application) VALUES(?,?,?,'driver','pending',?)",
         name,
         email,
         await passwordHash(password),
+        application,
       );
       void deliverConfirmations();
       return reply({ status: "pending", mailConfigured: Boolean(smtp) }, 201);
@@ -497,7 +505,7 @@ export async function dispatch({
           )
         : [],
       pendingUsers: admin
-        ? await all("SELECT id,name FROM users WHERE status='pending'")
+        ? await all("SELECT id,name,email,driver_application FROM users WHERE status='pending'")
         : [],
       pendingJobs: admin
         ? await all(

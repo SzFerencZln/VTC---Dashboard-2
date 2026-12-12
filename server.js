@@ -18,6 +18,9 @@ CREATE TABLE IF NOT EXISTS jobs(id INTEGER PRIMARY KEY,uid INTEGER NOT NULL,orig
 const get = (sql, ...args) => db.prepare(sql).get(...args);
 const all = (sql, ...args) => db.prepare(sql).all(...args);
 const run = (sql, ...args) => db.prepare(sql).run(...args);
+if (!all("PRAGMA table_info(users)").some(column => column.name === "driver_application")) {
+  db.exec("ALTER TABLE users ADD COLUMN driver_application TEXT");
+}
 if (
   !all("PRAGMA table_info(users)").some((column) => column.name === "email")
 ) {
