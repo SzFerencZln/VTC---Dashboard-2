@@ -11,7 +11,8 @@
     "test": "node --test test/*.test.js"
   },
   "dependencies": {
-    "nodemailer": "^10.6.6"
+    "nodemailer": "^10.6.6",
+    "otpauth": "^9.6.0"
   },
   "devDependencies": {
     "sharp": "^0.35.6",

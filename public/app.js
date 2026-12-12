@@ -93,6 +93,11 @@ function selectMode(value) {
   mode = value;
   const applying = value === "driver-application";
   const registering = value !== "login";
+  $("#forgot").hidden = registering;
+  $("#forgot").open = false;
+  $("#login-factor").hidden = true;
+  $("#auth-form").elements.code.disabled = true;
+  $("#auth-form").elements.code.value = "";
   $("#terms-field").hidden = !registering;
   const terms = $("#auth-form").elements.termsVersion;
   terms.disabled = !registering;
@@ -156,6 +161,40 @@ function showAuth() {
 $("#login-tab").onclick = () => selectMode("login");
 $("#register-tab").onclick = () => selectMode("register");
 $("#apply-tab").onclick = () => selectMode("driver-application");
+function resetStage(enterCode) {
+  $("#reset-fields").disabled = $("#reset-fields").hidden = !enterCode;
+  $("#send-reset").hidden = $("#send-reset").disabled = enterCode;
+  $("#reset-toggle").textContent = enterCode ? "Request another code" : "I already have a code";
+}
+$("#reset-toggle").onclick = () => {
+  resetStage($("#reset-fields").hidden);
+  $("#reset-status").textContent = "";
+};
+$("#reset-form").onsubmit = async event => {
+  event.preventDefault();
+  const form = event.currentTarget;
+  const fields = Object.fromEntries(new FormData(form));
+  const status = $("#reset-status");
+  const submit = event.submitter || $("#send-reset");
+  submit.disabled = true;
+  status.textContent = "Please wait…";
+  try {
+    await request("reset",fields);
+    if (fields.code === undefined) {
+      resetStage(true);
+      status.textContent = "If this verified address matches an approved account, check your inbox. Codes expire in 15 minutes.";
+    } else {
+      form.reset();
+      resetStage(false);
+      status.textContent = "";
+      selectMode("login");
+      $("#auth-form").elements.name.value = fields.email;
+      $("#auth-form").elements.password.value = "";
+      notice("Password reset. Sign in again and pair your tracker with a new code.");
+    }
+  } catch (error) { status.textContent = error.message; }
+  finally { submit.disabled = submit.hidden; }
+};
 $("#auth-form").onsubmit = (event) => {
   event.preventDefault();
   const form = event.target;
@@ -165,6 +204,13 @@ $("#auth-form").onsubmit = (event) => {
     const fields = Object.fromEntries(new FormData(form));
     if (!registering) fields.stayLoggedIn = form.elements.stayLoggedIn.checked;
     const result = await request(mode, fields);
+    if (result.requiresCode) {
+      $("#login-factor").hidden = false;
+      form.elements.code.disabled = false;
+      form.elements.code.focus();
+      return;
+    }
+    form.elements.code.value = "";
     form.elements.password.value = "";
     if (registering) {
       for (const field of $("#driver-fields").elements) field.value = "";
@@ -787,6 +833,133 @@ function recruitment(container) {
     if (page === "Recruitment") render();
   }, Math.min(2147483647, Math.max(0, Math.min(...deadlines)-Date.now())));
 }
+function securityPanel(container) {
+  const root = node("div", undefined, "security-grid");
+  root.append(node("p","Loading account security…"));
+  container.append(root);
+  const update = (action, fields = {}) => request("security", {action,...fields});
+  const signedOut = message => {
+    showAuth();
+    notice(message);
+  };
+  function formFor(box, title, action, success) {
+    const form = node("form");
+    const password = inputField("Current password","password","password");
+    password.querySelector("input").autocomplete = "current-password";
+    const submit = node("button",title,"primary");
+    const feedback = node("p", "", "sub");
+    feedback.setAttribute("role","status");
+    form.append(password,submit,feedback);
+    box.append(form);
+    form.onsubmit = async event => {
+      event.preventDefault();
+      if (submit.disabled) return;
+      submit.disabled = true;
+      feedback.textContent = "Please wait…";
+      try {
+        const fields = Object.fromEntries(new FormData(form));
+        if (fields.newPassword && fields.newPassword !== fields.confirmPassword)
+          throw new Error("New passwords do not match.");
+        delete fields.confirmPassword;
+        const result = await update(action,fields);
+        if (!form.isConnected) return;
+        feedback.textContent = "";
+        success(result,form,submit,feedback);
+      } catch (error) {
+        feedback.textContent = error.message;
+      } finally { submit.disabled = false; }
+    };
+    return {form,submit};
+  }
+  function codeField(text) {
+    const field = inputField(text,"code");
+    field.querySelector("input").autocomplete = "one-time-code";
+    return field;
+  }
+  async function load() {
+    const info = await update("list");
+    if (!root.isConnected) return;
+    const factor = panel("Two-factor authentication");
+    const email = panel("Recovery email");
+    const password = panel("Change password");
+    const sessions = panel("Active sessions");
+    root.replaceChildren(factor,email,password,sessions);
+    factor.append(node("span",info.factor ? "Enabled" : "Off","overline"));
+    if (info.factor) {
+      factor.append(node("p","Sign-in requires your password and a fresh 6-digit authenticator code. Turning this off signs out every browser."));
+      const {submit} = formFor(factor,"Turn off 2FA","disable",() => signedOut("Two-factor authentication disabled. Sign in again."));
+      submit.before(codeField("Authenticator code"));
+    } else {
+      factor.append(node("p","Use a time-based authenticator app to protect your account even if your password leaks."));
+      formFor(factor,"Set up authenticator","start",(setup,first) => {
+        first.remove();
+        const instructions = node("div",undefined,"factor-instructions");
+        instructions.append(
+          node("p","1. Add NorrFood Express in your authenticator app. Choose a time-based key (6 digits, 30 seconds)."),
+          node("code",setup.secret),
+          node("p","2. Save this single-use recovery code privately. Using it with your password disables 2FA if you lose your device."),
+          node("code",setup.recovery),
+          node("p","3. Confirm within 10 minutes. All browsers will sign out. Wait for the next code before signing back in.")
+        );
+        factor.append(instructions);
+        const {form,submit} = formFor(factor,"Enable 2FA","enable",() => signedOut("2FA enabled. Sign in using the next code from your authenticator."));
+        const ticket = node("input");
+        ticket.type = "hidden";
+        ticket.name = "ticket";
+        ticket.value = setup.ticket;
+        const saved = node("label","I saved my recovery code.","team-toggle");
+        const checkbox = node("input");
+        checkbox.type = "checkbox";
+        checkbox.required = true;
+        saved.prepend(checkbox);
+        submit.before(ticket,codeField("Authenticator code"),saved);
+        form.append(button("Cancel setup",load));
+      });
+    }
+    email.append(node("span",info.verified ? "Verified" : "Unverified","overline"));
+    if (info.email) email.append(node("p",info.email));
+    if (!info.mail) email.append(node("p","Email delivery is unavailable. Verification and password recovery are paused. You can still change your password or enable 2FA."));
+    else if (!info.verified) {
+      email.append(node("p","Verify your Gmail address to use password recovery. A registration receipt alone does not verify ownership."));
+      const {form,submit} = formFor(email,"Send verification code","verify",(result,form,submit,feedback) => {
+        if (form.elements.code) {
+          notice("Recovery email verified.");
+          void load().catch(error => notice(error.message));
+          return;
+        }
+        if (form.elements.email) form.elements.email.readOnly = true;
+        submit.before(codeField("Email code"));
+        submit.textContent = "Verify email";
+        feedback.textContent = "Check your inbox. This code expires in 15 minutes.";
+        form.append(button("Start over",load));
+      });
+      if (!info.email) submit.before(inputField("Recovery Gmail address","email","email"));
+    }
+    password.append(node("p","Use at least 12 characters. Changing your password signs out all browser sessions."));
+    const change = formFor(password,"Change password","password",() => signedOut("Password changed. Sign in with your new password."));
+    for (const [label,name] of [["New password","newPassword"],["Repeat new password","confirmPassword"]]) {
+      const field = inputField(label,name,"password");
+      Object.assign(field.querySelector("input"),{minLength:12,maxLength:256,autocomplete:"new-password"});
+      change.submit.before(field);
+    }
+    const revoke = async sid => {
+      await update("revoke",{sid});
+      await load();
+      notice("Session access revoked.");
+    };
+    for (const session of info.sessions) {
+      const row = node("div",undefined,"row");
+      const details = node("div");
+      details.append(node("strong",(session.device || "Earlier session") + (session.current ? " · This session" : "")),
+        node("p","Expires " + new Date(session.expires).toLocaleString(),"sub"));
+      row.append(details);
+      if (!session.current && session.sid) row.append(button("Sign out",()=>revoke(session.sid)));
+      sessions.append(row);
+    }
+    if (info.sessions.length>1) sessions.append(button("Sign out all other sessions",()=>revoke("others")));
+  }
+  void load().catch(error => {root.textContent = error.message;});
+}
 function render() {
   clearTimeout(deadlineTimer);
   const pages = { Overview: overview, Leaderboard: standings, "Log a job": manual, Tracker: tracker };
@@ -794,6 +967,7 @@ function render() {
   if (data.recruitment) pages.Recruitment = recruitment;
   if (data.staff && data.members) pages.Members = members;
   if (data.user.role === "admin") pages["Fleet jobs"] = fleetJobs;
+  pages.Security = securityPanel;
   if (!pages[page]) page = "Overview";
   const nav = $("#nav"),
     container = $("#content");

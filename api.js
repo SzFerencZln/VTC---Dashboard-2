@@ -1,4 +1,5 @@
-import { randomBytes, createHash, timingSafeEqual } from "node:crypto";
+import { randomBytes, createHash } from "node:crypto";
+import { security, deviceName } from "./security.js";
 const secret = () => randomBytes(32).toString("base64url");
 const hash = (value) => createHash("sha256").update(value).digest("hex");
 const ranks = [
@@ -19,7 +20,6 @@ function field(value, max = 100) {
     fail(400, "Missing or invalid text field.");
   return value.trim();
 }
-const attempts = new Map();
 export async function dispatch({
   get,
   all,
@@ -34,7 +34,12 @@ export async function dispatch({
   smtp,
   deliverConfirmations,
   passwordHash,
+  factorKey,
+  sendCode,
+  background,
 }) {
+  const auth = security({get,all,run,address,passwordHash,factorKey,sendCode,background,reply,data});
+  if (route === "POST /api/reset") return auth.reset();
   async function openings(uid) {
     const [settings, own, applicants] = await Promise.all([
       all("SELECT * FROM recruitment"),
@@ -78,13 +83,8 @@ export async function dispatch({
     const password = data.password;
     if (typeof password !== "string" || password.length > 256)
       fail(400, "Invalid password.");
-    const key = address,
-      now = Date.now();
-    const bucket = attempts.get(key);
-    if (!bucket || bucket.until <= now)
-      attempts.set(key, { count: 0, until: now + 60000 });
-    if (++attempts.get(key).count > 30)
-      fail(429, "Too many attempts. Try again in a minute.");
+    const now = Date.now();
+    await auth.limit("auth-ip",address,30);
     if (applying || route === "POST /api/register") {
       if (data.termsVersion !== "2026-12-12")
         fail(400, "Please refresh and accept the current Terms of Service before submitting.");
@@ -123,28 +123,28 @@ export async function dispatch({
     }
     const login = field(data.email ?? data.name, 254);
     const u = await get(
-      "SELECT * FROM users WHERE email=? OR (email IS NULL AND name=?)",
+      "SELECT * FROM users WHERE email=? OR ((email IS NULL OR role='admin') AND name=?)",
       login,
       login,
     );
-    if (
-      !u ||
-      !timingSafeEqual(
-        Buffer.from(u.password),
-        Buffer.from(await passwordHash(password, u.password.split(":")[0])),
-      )
-    )
+    const bucket = await auth.limit("login",u ? "id:"+u.id : "name:"+login.toLowerCase(),10,5*60000);
+    if (!await auth.passwordMatches(u,password))
       fail(401, "Incorrect Gmail address, legacy username or password.");
     if (u.status !== "approved") fail(403, "Registration " + u.status + ".");
+    if (u.factor && !data.code) return reply({requiresCode:true});
+    await auth.loginFactor(u);
     const token = secret();
     const lifetimeSeconds = 7 * 24 * 60 * 60;
     await run("DELETE FROM sessions WHERE expires<=?", now);
-    await run(
-      "INSERT INTO sessions VALUES(?,?,?)",
+    const created = await run(
+      "INSERT INTO sessions(hash,uid,expires) SELECT ?,id,? FROM users WHERE id=? AND password=? AND factor IS ? AND status='approved'",
       hash(token),
-      u.id,
       Date.now() + lifetimeSeconds * 1000,
+      u.id,u.password,u.factor,
     );
+    if (!created.changes) fail(403,"Account changed. Please sign in again.");
+    await run("UPDATE session_devices SET device=? WHERE hash=?",deviceName(headers["user-agent"]),hash(token));
+    await run("DELETE FROM auth_limits WHERE bucket=?",bucket);
     setHeader(
       "Set-Cookie",
       "vtc=" +
@@ -171,6 +171,7 @@ export async function dispatch({
         Date.now(),
       );
   if (!user) fail(401, "Sign in required.");
+  if (route === "POST /api/security") return auth.settings(user,hash(cookie));
   const admin = user.role === "admin";
   const staff = admin || Boolean(user.hr);
   const managesTeam = team => admin || (staff && ["CC","ET"].includes(team));

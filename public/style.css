@@ -123,6 +123,14 @@ main {
 .policies li + li { margin-top: .75rem; }
 .policies code { color: var(--orange); }
 #terms-field input { flex-shrink: 0; }
+#forgot { margin-top: 1rem; }
+#forgot summary { color: var(--orange); cursor: pointer; }
+#reset-fields { display: grid; gap: 1rem; padding: 0; border: 0; margin: 0; min-width: 0; }
+.security-grid { display: grid; gap: 1rem; grid-template-columns: repeat(auto-fit,minmax(min(100%,26rem),1fr)); align-items: start; }
+.security-grid .panel { min-width: 0; overflow-wrap: anywhere; }
+.security-grid form label { margin: 0; }
+.security-grid form p:empty { display: none; }
+.factor-instructions code { display: block; padding: .8rem; background: var(--bg); color: var(--orange); user-select: all; }
 .auth {
   display: grid;
   grid-template-columns: 1.35fr 1fr;

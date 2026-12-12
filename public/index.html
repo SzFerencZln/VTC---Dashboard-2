@@ -64,6 +64,10 @@
               <label>Why do you want to join NorrFood Express?<textarea name="motivation" maxlength="1000" required></textarea></label>
               <label>Availability and time zone<input name="availability" maxlength="300" required /></label>
             </fieldset>
+            <label id="login-factor" hidden>Authenticator or recovery code
+              <input name="code" autocomplete="one-time-code" maxlength="32" disabled required />
+              <small>A one-time recovery code turns off 2FA and signs out your other sessions.</small>
+            </label>
             <label class="team-toggle" id="stay-field">
               <input type="checkbox" name="stayLoggedIn" autocomplete="off" />
               Stay logged in for 7 days using a cookie
@@ -74,6 +78,21 @@
             </label>
             <button class="primary" id="auth-submit">Sign in</button>
           </form>
+          <details id="forgot">
+            <summary>Forgot your password?</summary>
+            <p>Use your verified Gmail address. If you haven’t verified it, <a href="/legal#contact">contact the operator</a>.</p>
+            <form id="reset-form">
+              <label>Gmail address<input name="email" type="email" autocomplete="username" required /></label>
+              <button id="send-reset" type="submit">Send reset code</button>
+              <fieldset disabled hidden id="reset-fields">
+                <label>Email code<input name="code" autocomplete="one-time-code" required /></label>
+                <label>New password (12+ characters)<input name="newPassword" type="password" minlength="12" maxlength="256" autocomplete="new-password" required /></label>
+                <button class="primary">Reset password</button>
+              </fieldset>
+              <button type="button" id="reset-toggle">I already have a code</button>
+            </form>
+            <p role="status" id="reset-status"></p>
+          </details>
         </div>
       </section>
       <section id="dashboard" hidden>

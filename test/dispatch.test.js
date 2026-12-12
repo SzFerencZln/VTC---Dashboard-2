@@ -58,7 +58,7 @@ test("membership, manual review, telemetry retries and promotions", async (t) =>
   assert.ok(end >= start + 604800000 && end <= Date.now() + 604800000);
   assert.ok((await dashboard(persistent)).sessionRemainingMs > 0);
   assert.equal(expiry(), end);
-  sessions.prepare("UPDATE sessions SET expires=? WHERE expires=?").run(Date.now(), end);
+  sessions.prepare("UPDATE sessions SET expires=? WHERE expires=?").run(Date.now()-1000, end);
   sessions.close();
   assert.equal((await api("dashboard", null, persistent)).status, 401);
   const admin = await login("admin");

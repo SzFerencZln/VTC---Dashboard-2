@@ -84,6 +84,16 @@ export default {
         reply,
         passwordHash,
         smtp: Boolean(env.RESEND_API_KEY && env.MAIL_FROM),
+        factorKey: env.AUTH_FACTOR_KEY?.trim(),
+        background: task => ctx.waitUntil(task),
+        sendCode: env.RESEND_API_KEY && env.MAIL_FROM && (async (to, subject, text) => {
+          const response = await fetch("https://api.resend.com/emails", {
+            method: "POST",
+            headers: { Authorization: "Bearer " + env.RESEND_API_KEY, "Content-Type": "application/json" },
+            body: JSON.stringify({from: env.MAIL_FROM, to: [to], subject, text}),
+          });
+          if (!response.ok) throw new Error("Security email delivery failed.");
+        }),
         deliverConfirmations: () => ctx.waitUntil(receipts(env)),
       });
     } catch (error) {

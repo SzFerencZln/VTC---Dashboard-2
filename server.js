@@ -18,6 +18,13 @@ CREATE TABLE IF NOT EXISTS jobs(id INTEGER PRIMARY KEY,uid INTEGER NOT NULL,orig
 const get = (sql, ...args) => db.prepare(sql).get(...args);
 const all = (sql, ...args) => db.prepare(sql).all(...args);
 const run = (sql, ...args) => db.prepare(sql).run(...args);
+if (!all("PRAGMA table_info(users)").some(column => column.name === "factor")) {
+  const migration = readFileSync(path.join(import.meta.dirname, "migrations/0005_account_security.sql"), "utf8");
+  db.exec("BEGIN;\n" + migration + "\nCOMMIT;");
+}
+const keyFile = path.join(dir, "factor.key");
+if (!existsSync(keyFile)) writeFileSync(keyFile, randomBytes(32).toString("hex"), {flag:"wx",mode:0o600});
+const factorKey = readFileSync(keyFile, "utf8").trim();
 for (const [column, type] of [["terms_version", "TEXT"], ["terms_accepted_at", "INTEGER"]]) {
   if (!all("PRAGMA table_info(users)").some(item => item.name === column))
     db.exec("ALTER TABLE users ADD COLUMN " + column + " " + type);
@@ -239,6 +246,11 @@ const server = http.createServer(async (req, res) => {
       setHeader: res.setHeader.bind(res),
       reply,
       smtp,
+      factorKey,
+      background: task => void task.catch(() => console.error("Email request failed.")),
+      sendCode: smtp && ((to, subject, text) => smtp.sendMail({
+        from: process.env.SMTP_FROM || process.env.SMTP_USER, to, subject, text,
+      })),
       deliverConfirmations,
       passwordHash,
     });
