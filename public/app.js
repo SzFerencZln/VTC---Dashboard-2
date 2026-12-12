@@ -146,6 +146,8 @@ function checkExpiry() {
 document.addEventListener("visibilitychange", checkExpiry);
 window.addEventListener("pageshow", checkExpiry);
 function showAuth() {
+  fleetPage = 1;
+  fleetSize = 25;
   settingsSection = "password";
   restoreResetForm();
   clearTimeout(expiryTimer);
@@ -333,41 +335,59 @@ function overview(container) {
   columns.append(history(data.jobs), fleet);
   container.append(stats, columns);
 }
-let weeklyBoard = false;
+let weeklyBoard = false, boardMetric = "points";
 function standings(container) {
   const box = panel("Fleet leaderboard");
   container.append(box);
-  if (!data.weekStart) {
-    box.append(node("p", "Restart the dashboard server with the latest code to load fleet statistics."));
-    return;
+  function toggles(label,options,selected,set) {
+    const group = node("div",undefined,"board-options");
+    group.setAttribute("role","group");
+    group.setAttribute("aria-label",label);
+    for (const [value,title] of options) {
+      const control = button(title,()=>{
+        set(value);
+        render();
+        $("#content [aria-label='"+label+"'] [aria-pressed=true]").focus({preventScroll:true});
+      });
+      control.setAttribute("aria-pressed",String(value===selected));
+      group.append(control);
+    }
+    return group;
   }
-  const controls = node("div", undefined, "actions");
-  for (const [label, weekly] of [["Overall", false], ["This week", true]]) {
-    const toggle = button(label, () => {
-      weeklyBoard = weekly;
-      render();
-      $("#content [aria-pressed=true]").focus();
-    }, weekly === weeklyBoard ? "primary" : "");
-    toggle.setAttribute("aria-pressed", String(weekly === weeklyBoard));
-    controls.append(toggle);
-  }
-  const drivers = data.leaderboard.map(driver => ({
-    name: driver.name, jobs: weeklyBoard ? driver.weeklyJobs : driver.jobs,
-    meters: weeklyBoard ? driver.weeklyMeters : driver.meters
-  })).sort((a,b) => b.meters-a.meters || a.name.localeCompare(b.name));
-  const total = drivers.reduce((sum,d) => ({
-    jobs:sum.jobs+d.jobs, meters:sum.meters+d.meters, points:sum.points+Math.floor(d.meters/1000)
-  }), {jobs:0, meters:0, points:0});
-  const stats = node("div", undefined, "stats");
-  stats.append(metric("Distance", number(total.meters/1000)+" km", "Fleet total"),
-    metric("Points", number(total.points), "Combined driver points"),
-    metric("Deliveries", number(total.jobs), "Approved jobs"));
-  box.append(controls, node("p", weeklyBoard ? "Driving and deliveries since Monday, "+data.weekStart+" (UTC)." : "All tracked driving and approved manual deliveries."), stats);
+  const filters = node("div",undefined,"board-filters");
+  filters.append(
+    toggles("Time period",[[false,"Overall"],[true,"This week"]],weeklyBoard,value=>weeklyBoard=value),
+    toggles("Rank by",[["points","Points"],["jobs","Jobs"],["free","Freeroam km"]],boardMetric,value=>boardMetric=value)
+  );
+  const drivers = data.leaderboard.map(driver => {
+    const meters = weeklyBoard ? driver.weeklyMeters : driver.meters;
+    const free = weeklyBoard ? driver.weeklyExtraMeters : driver.extraMeters;
+    return {
+      name:driver.name, jobs:weeklyBoard ? driver.weeklyJobs : driver.jobs,
+      free, delivered:meters-free, points:Math.floor(meters/1000)
+    };
+  }).sort((a,b)=>b[boardMetric]-a[boardMetric] ||
+    (boardMetric==="jobs" ? b.delivered-a.delivered : 0) || a.name.localeCompare(b.name));
+  const sum = key => drivers.reduce((total,d)=>total+d[key],0);
+  const km = meters => number(meters/1000)+" km";
+  const stats = node("div",undefined,"stats");
+  stats.append(metric("Overall points",number(sum("points")),km(sum("delivered")+sum("free"))+" total"),
+    metric("Completed jobs",number(sum("jobs")),km(sum("delivered"))+" delivered"),
+    metric("Freeroam",km(sum("free")),"Outside deliveries"));
+  const period = weeklyBoard ? "Since Monday, "+data.weekStart+" (UTC)" : "All time";
+  const headings = {points:"Overall points",jobs:"Completed jobs",free:"Freeroam distance"};
+  box.append(filters,node("p",period+" · Approved records only","sub"),stats,node("h3",headings[boardMetric]));
   for (const [index,d] of drivers.entries()) {
-    const row = node("div", undefined, "row");
+    const row = node("div",undefined,"row board-driver");
     const info = node("div");
-    info.append(node("strong", (index+1)+". "+d.name), node("p", number(d.jobs)+" jobs · "+number(d.meters/1000)+" km", "sub"));
-    row.append(info, node("strong", number(Math.floor(d.meters/1000))+" pts"));
+    const details = {
+      points:number(d.jobs)+" jobs · "+km(d.delivered+d.free)+" total",
+      jobs:km(d.delivered)+" delivered",
+      free:(d.free+d.delivered ? number(Math.round(100*d.free/(d.free+d.delivered)))+"% of driving distance" : "No driving recorded")
+    };
+    const score = {points:number(d.points)+" pts",jobs:number(d.jobs)+(d.jobs===1?" job":" jobs"),free:km(d.free)};
+    info.append(node("strong",(index+1)+". "+d.name),node("p",details[boardMetric],"sub"));
+    row.append(info,node("strong",score[boardMetric]));
     box.append(row);
   }
 }
@@ -542,29 +562,74 @@ function reviews(container) {
   }
   container.append(columns);
 }
+let fleetPage = 1, fleetSize = 25;
 function fleetJobs(container) {
   const box = panel("Fleet jobs");
-  if (!Array.isArray(data.fleetJobs)) {
-    box.append(node("p", "This server version does not support fleet job management. Restart the dashboard server with the latest code, then select Refresh."));
-    container.append(box);
-    return;
-  }
-  if (!data.fleetJobs.length) box.append(node("p", "No fleet jobs logged yet."));
-  for (const job of data.fleetJobs) {
-    const row = node("div", undefined, "row");
-    const info = node("div");
-    const route = job.origin + " → " + job.destination;
-    info.append(node("strong", job.name + " · " + route),
-      node("p", [job.cargo, number(job.km) + " km", job.source, job.status, "#" + job.id].join(" · "), "sub"));
-    row.append(info, button("Delete job", async () => {
-      if (!confirm("Delete job #" + job.id + " for " + job.name + " (" + route + ")? Any points from this job will be removed.")) return;
-      await request("delete-job", { id: job.id });
-      await refresh();
-      notice("Job deleted. Fleet standings updated.");
-    }));
-    box.append(row);
-  }
+  const list = node("div", "Loading jobs…");
+  box.append(list);
   container.append(box);
+  async function load(page,size,scroll=false) {
+    list.setAttribute("aria-busy","true");
+    list.inert = true;
+    try {
+      const result = await request("fleet-jobs",{page,size});
+      if (!box.isConnected) return;
+      const {jobs,total,pages} = result;
+      fleetPage = result.page;
+      fleetSize = result.size;
+      function pager() {
+        const controls = node("div",undefined,"fleet-pager");
+        const prev = button("Previous",()=>load(fleetPage-1,fleetSize,true));
+        const next = button("Next",()=>load(fleetPage+1,fleetSize,true));
+        prev.disabled = fleetPage<=1;
+        next.disabled = fleetPage>=pages;
+        const jump = node("select");
+        jump.setAttribute("aria-label","Go to page");
+        for (let n=1;n<=pages;n++) jump.add(new Option("Page "+n+" of "+pages,n,false,n===fleetPage));
+        jump.onchange = ()=>load(Number(jump.value),fleetSize,true);
+        controls.append(prev,jump,next);
+        return controls;
+      }
+      const toolbar = node("div",undefined,"fleet-toolbar");
+      const label = node("label","Jobs per page");
+      const limit = node("select");
+      for (const n of [25,50,100]) limit.add(new Option(n,n,false,n===fleetSize));
+      limit.onchange = ()=>load(1,Number(limit.value),true);
+      label.append(limit);
+      const offset = (fleetPage-1)*fleetSize;
+      const summary = node("span",total ? (offset+1)+"–"+(offset+jobs.length)+" of "+number(total)+" jobs" : "No fleet jobs logged yet.","sub");
+      summary.setAttribute("role","status");
+      toolbar.append(label,summary);
+      if (pages>1) toolbar.append(pager());
+      list.replaceChildren(toolbar);
+      for (const job of jobs) {
+        const row = node("div",undefined,"row");
+        const info = node("div");
+        const route = job.origin + " → " + job.destination;
+        info.append(node("strong",job.name+" · "+route),
+          node("p",[job.cargo,number(job.km)+" km",job.source,job.status,"#"+job.id].join(" · "),"sub"));
+        row.append(info,button("Delete job",async()=>{
+          if (!confirm("Delete job #"+job.id+" for "+job.name+" ("+route+")? Any points from this job will be removed.")) return;
+          await request("delete-job",{id:job.id});
+          await refresh();
+          notice("Job deleted. Fleet standings updated.");
+        }));
+        list.append(row);
+      }
+      if (pages>1) list.append(pager());
+      if (scroll) {
+        box.scrollIntoView({block:"start"});
+        list.inert = false;
+        (toolbar.querySelector(".fleet-pager select") || limit).focus({preventScroll:true});
+      }
+    } catch (error) {
+      list.replaceChildren(node("p",error.message),button("Retry",()=>load(page,size)));
+    } finally {
+      list.inert = false;
+      list.removeAttribute("aria-busy");
+    }
+  }
+  void load(fleetPage,fleetSize);
 }
 function members(container) {
   const admin = data.user.role === "admin";

@@ -488,6 +488,20 @@ export async function dispatch({
     else await audit("Registration · "+data.status,data.id);
     return reply({ ok: true });
   }
+  if (route === "POST /api/fleet-jobs") {
+    if (!admin) fail(403,"Admin required.");
+    const {page=1,size=25} = data;
+    if (![25,50,100].includes(size) || !Number.isSafeInteger(page) || page<1)
+      fail(400,"Invalid page or page size.");
+    const source = `FROM jobs j JOIN users u ON u.id=j.uid
+      WHERE j.source!='distance' AND j.status!='deleted'`;
+    const {total} = await get("SELECT count(*) AS total "+source);
+    const pages = Math.max(1,Math.ceil(total/size));
+    const current = Math.min(page,pages);
+    const jobs = await all(`SELECT j.id,u.name,origin,destination,cargo,meters/1000.0 km,source,j.status
+      ${source} ORDER BY j.id DESC LIMIT ? OFFSET ?`,size,(current-1)*size);
+    return reply({jobs,total,pages,page:current,size});
+  }
   if (route === "GET /api/dashboard") {
     const monday = new Date();
     monday.setUTCHours(0, 0, 0, 0);
@@ -498,9 +512,12 @@ export async function dispatch({
         `SELECT u.id,u.name,u.assigned_rank, COUNT(j.id) FILTER (WHERE j.source!='distance') jobs, COALESCE(SUM(j.meters),0) meters,
           COALESCE(SUM(j.meters) FILTER (WHERE j.source='distance'),0) extraMeters,
           COUNT(j.id) FILTER (WHERE j.source!='distance' AND j.logged_at >= ? AND j.logged_at < ?) weeklyJobs,
-          COALESCE(SUM(j.meters) FILTER (WHERE j.logged_at >= ? AND j.logged_at < ?),0) weeklyMeters
+          COALESCE(SUM(j.meters) FILTER (WHERE j.logged_at >= ? AND j.logged_at < ?),0) weeklyMeters,
+          COALESCE(SUM(j.meters) FILTER (WHERE j.source='distance' AND j.logged_at >= ? AND j.logged_at < ?),0) weeklyExtraMeters
          FROM users u LEFT JOIN jobs j ON j.uid=u.id AND j.status='approved'
          WHERE u.status='approved' GROUP BY u.id ORDER BY meters DESC,u.name,u.id`,
+        weekStart,
+        weekStart + 604800,
         weekStart,
         weekStart + 604800,
         weekStart,
@@ -536,11 +553,6 @@ export async function dispatch({
       jobs,
       leaderboard,
       weekStart: monday.toISOString().slice(0, 10),
-      fleetJobs: admin
-        ? await all(
-            "SELECT j.id,u.name,origin,destination,cargo,meters/1000.0 km,source,j.status FROM jobs j JOIN users u ON u.id=j.uid WHERE j.source!='distance' AND j.status!='deleted' ORDER BY j.id DESC",
-          )
-        : [],
       pendingUsers: staff
         ? await all("SELECT id,name,CASE WHEN ?=1 THEN email END AS email,driver_application FROM users WHERE status='pending' AND role='driver'", Number(admin))
         : [],

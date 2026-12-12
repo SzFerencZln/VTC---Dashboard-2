@@ -457,6 +457,48 @@ nav [aria-current="page"] {
   justify-content: flex-start;
   flex-wrap: wrap;
 }
+.board-filters, .fleet-toolbar, .fleet-pager, .fleet-toolbar label {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: .6rem;
+}
+.board-filters, .fleet-toolbar { justify-content: space-between; gap: 1rem; }
+.board-options {
+  display: flex;
+  gap: .15rem;
+  padding: .25rem;
+  border: 1px solid var(--line);
+  border-radius: .65rem;
+  background: var(--bg);
+}
+.board-options button { border: 0; background: transparent; padding: .65rem 1rem; }
+.board-options button:hover { background: var(--line); }
+.board-options [aria-pressed=true], .board-options [aria-pressed=true]:hover {
+  background: var(--orange);
+  color: var(--bg);
+}
+.board-driver { align-items: center; }
+.board-driver > strong { color: var(--orange); white-space: nowrap; }
+.fleet-toolbar { margin: 1rem 0 1.4rem; }
+.fleet-toolbar label { margin: 0; }
+.fleet-pager { justify-content: center; }
+.fleet-pager select, .fleet-toolbar label select {
+  font: inherit;
+  border: 1px solid var(--line);
+  color: var(--ink);
+  padding: .6rem;
+  background: var(--bg);
+  border-radius: .4rem;
+}
+.fleet-pager button:disabled { opacity: .45; cursor: default; }
+.fleet-pager button:not(:disabled) { color: var(--orange); }
+@media (max-width: 640px) {
+  .board-options, .fleet-pager { width: 100%; }
+  .board-options button { flex: 1 0 auto; padding: .65rem .25rem; font-size: .85rem; }
+  .fleet-pager { gap: .3rem; }
+  .fleet-pager button, .fleet-pager select { font-size: .85rem; padding: .65rem .45rem; }
+}
 .form-panel {
   max-width: 680px;
 }

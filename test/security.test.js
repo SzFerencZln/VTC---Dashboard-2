@@ -41,6 +41,29 @@ function fixture(t) {
   return {api,settings,run,get,inbox};
 }
 
+test("fleet jobs limits, ordering and last-page deletion",async t=>{
+  const {api,run}=fixture(t);
+  const admin=(await api("login",login)).session;
+  const page=(fields={})=>api("fleet-jobs",fields,admin);
+  assert.equal((await page()).body.total,0);
+  for(let i=1;i<=101;i++)
+    run("INSERT INTO jobs(uid,source,status,meters) VALUES(1,'tracker','approved',1000)");
+  run("INSERT INTO jobs(uid,source,status,meters) VALUES(1,'distance','approved',500),(1,'manual','deleted',1500)");
+  const first=(await page()).body;
+  assert.equal(first.total,101);
+  assert.equal(first.jobs.length,25);
+  assert.equal(first.jobs[0].id,101);
+  assert.equal(first.pages,5);
+  assert.equal((await page({size:50,page:2})).body.jobs[0].id,51);
+  assert.equal((await page({size:100})).body.jobs.length,100);
+  assert.equal((await page({size:101})).status,400);
+  assert.equal((await page({page:0})).status,400);
+  const last=(await page({page:5})).body;
+  assert.equal(last.jobs.length,1);
+  await api("delete-job",{id:last.jobs[0].id},admin);
+  assert.equal((await page({page:5})).body.page,4);
+});
+
 test("session revocation and password changes invalidate prior access",async t=>{
   const {api,settings}=fixture(t);
   const first=(await api("login",login)).session;

@@ -128,8 +128,9 @@ test("membership, manual review, telemetry retries and promotions", async (t) =>
   for (let i = 0; i < 2; i++)
     assert.equal((await api("tracked", delivery, "", token)).status, 200);
   assert.equal((await dashboard(driver)).points, 2000);
-  const { fleetJobs } = await dashboard(admin);
-  assert.equal((await dashboard(driver)).fleetJobs.length, 0);
+  const { jobs:fleetJobs } = await (await api("fleet-jobs",{},admin)).json();
+  assert.equal(fleetJobs.length,2);
+  assert.equal((await api("fleet-jobs",{},driver)).status,403);
   for (const job of fleetJobs) {
     assert.equal((await api("delete-job", { id: job.id }, driver)).status, 403);
     assert.equal((await api("delete-job", { id: job.id }, admin)).status, 200);
@@ -148,6 +149,8 @@ test("membership, manual review, telemetry retries and promotions", async (t) =>
   assert.equal(driving.jobs.length,0);
   const totals = driving.leaderboard.find(row => row.id === driving.user.id);
   assert.equal(totals.weeklyMeters,1250);
+  assert.equal(totals.weeklyExtraMeters,1250);
+  assert.equal(totals.extraMeters,1250);
   assert.equal(totals.weeklyJobs,0);
   await api("token", {}, driver);
   assert.equal((await api("tracked", delivery, "", token)).status, 401);
@@ -233,7 +236,7 @@ test("membership, manual review, telemetry retries and promotions", async (t) =>
   assert.equal(staffView.pendingUsers[0].id,submitted.id);
   assert.equal(staffView.pendingUsers[0].email,null);
   assert.ok(staffView.members.every(member => !member.email));
-  assert.deepEqual(staffView.fleetJobs,[]);
+  assert.equal((await api("fleet-jobs",{},hr)).status,403);
   assert.deepEqual(staffView.pendingJobs,[]);
   assert.equal((await api("review",{kind:"job",id:1,status:"approved"},hr)).status,403);
   assert.equal((await api("delete-job",{id:1},hr)).status,403);
