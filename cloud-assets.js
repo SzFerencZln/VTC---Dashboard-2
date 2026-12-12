@@ -1,0 +1,18 @@
+import { mkdir, copyFile } from "node:fs/promises";
+import sharp from "sharp";
+
+await mkdir("dist/assets", { recursive: true });
+for (const name of [
+  "index.html",
+  "style.css",
+  "app.js",
+  "NorrFoodSetup.exe",
+  "tracker.zip",
+]) {
+  await copyFile("public/" + name, "dist/assets/" + name);
+}
+await sharp("public/road.jpg")
+  .rotate()
+  .resize({ width: 2400, withoutEnlargement: true })
+  .jpeg({ quality: 88 })
+  .toFile("dist/assets/road.jpg");

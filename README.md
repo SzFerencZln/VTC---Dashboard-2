@@ -2,7 +2,15 @@
 
 A self-hosted TruckersMP fleet dashboard and Windows delivery tracker for ETS2 and ATS.
 
-## Start the dashboard
+## Cloudflare deployment
+
+The live Worker uses D1 and serves its own dashboard and tracker downloads. It runs independently of the local server. Run `npm ci`, `npx wrangler login`, then `npm test`. For updates, apply pending migrations with `npx wrangler d1 migrations apply DB --remote` before `npx wrangler deploy`. Git pushes alone do not deploy. The configured database already contains the cloud admin. Local data and password file changes do not sync.
+
+For optional cloud registration receipts, set `npx wrangler secret put RESEND_API_KEY` and `npx wrangler secret put MAIL_FROM` with a verified Resend sender. Pending receipts retry every ten minutes. Local SMTP settings only affect the local server.
+
+Pair trackers from the live URL after old deliveries finish uploading. Use the same Windows account and close both games before running setup. The cloud fleet has independent tracker keys.
+
+## Start the dashboard locally
 
 Install Node.js 24 or later, run `npm ci`, then run `npm start` in this directory. Open **http://127.0.0.1:47821**. Use this same URL when pairing a tracker on the server PC.
 

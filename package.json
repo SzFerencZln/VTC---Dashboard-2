@@ -11,5 +11,9 @@
   },
   "dependencies": {
     "nodemailer": "^10.6.6"
+  },
+  "devDependencies": {
+    "sharp": "^0.35.6",
+    "wrangler": "^4.173.1"
   }
 }

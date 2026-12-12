@@ -1,0 +1,507 @@
+import { randomBytes, createHash, timingSafeEqual } from "node:crypto";
+const secret = () => randomBytes(32).toString("base64url");
+const hash = (value) => createHash("sha256").update(value).digest("hex");
+const ranks = [
+  [0, "Recruit"],
+  [1000, "Driver"],
+  [5000, "Senior Driver"],
+  [15000, "Fleet Captain"],
+  [50000, "Roadmaster"],
+];
+const teams = { HR: "Human Resources", CC: "Convoy Control", ET: "Event Team" };
+const rank = (points) =>
+  ranks.findLast(([threshold]) => points >= threshold)[1];
+function fail(status, message) {
+  throw Object.assign(new Error(message), { status });
+}
+function field(value, max = 100) {
+  if (typeof value !== "string" || !value.trim() || value.trim().length > max)
+    fail(400, "Missing or invalid text field.");
+  return value.trim();
+}
+const attempts = new Map();
+export async function dispatch({
+  get,
+  all,
+  run,
+  route,
+  data,
+  headers,
+  address,
+  secure,
+  setHeader,
+  reply,
+  smtp,
+  deliverConfirmations,
+  passwordHash,
+}) {
+  async function openings(uid, admin) {
+    const [settings, own, applicants] = await Promise.all([
+      all("SELECT * FROM recruitment"),
+      all(
+        "SELECT team,status,waiting,reason,motivation FROM applications WHERE uid=?",
+        uid,
+      ),
+      admin
+        ? all(`SELECT team,uid,name,motivation,experience,availability,a.status,a.reason,a.waiting
+      FROM applications a JOIN users u ON u.id=a.uid
+      WHERE (a.status IN ('pending','reviewing') OR (a.motivation IS NOT NULL AND a.status IN ('accepted','declined')))
+      AND u.status='approved' ORDER BY a.status NOT IN ('pending','reviewing'), name`)
+        : [],
+    ]);
+    return Object.entries(teams).map(([team, name]) => {
+      const row = settings.find((item) => item.team === team);
+      const entry = own.find((item) => item.team === team);
+      return {
+        team,
+        name,
+        closes: row?.closes ?? null,
+        open: Boolean(row?.enabled && (!row.closes || row.closes > Date.now())),
+        application: entry?.status,
+        waiting: Boolean(entry?.waiting),
+        reason: entry?.status === "declined" ? entry.reason : undefined,
+        canMessage: Boolean(
+          entry &&
+            entry.status !== "revoked" &&
+            (entry.motivation ||
+              ["pending", "reviewing"].includes(entry.status)),
+        ),
+        applicants: applicants.filter((item) => item.team === team),
+      };
+    });
+  }
+  if (route === "POST /api/login" || route === "POST /api/register") {
+    const password = data.password;
+    if (typeof password !== "string" || password.length > 256)
+      fail(400, "Invalid password.");
+    const key = address,
+      now = Date.now();
+    const bucket = attempts.get(key);
+    if (!bucket || bucket.until <= now)
+      attempts.set(key, { count: 0, until: now + 60000 });
+    if (++attempts.get(key).count > 30)
+      fail(429, "Too many attempts. Try again in a minute.");
+    if (route === "POST /api/register") {
+      const name = field(data.name, 50);
+      const email = field(data.email || "", 254).toLowerCase();
+      if (
+        !/^[a-z0-9]+(?:\.[a-z0-9]+)*(?:\+[a-z0-9._-]+)?@gmail\.com$/.test(email)
+      )
+        fail(400, "Enter a valid @gmail.com address.");
+      if (name.includes("@"))
+        fail(400, "Choose a public driver name without @.");
+      if (
+        await get("SELECT id FROM users WHERE email=? OR name=?", email, email)
+      )
+        fail(409, "Email unavailable.");
+      if (password.length < 8) fail(400, "Use at least 8 characters.");
+      if (await get("SELECT id FROM users WHERE name=?", name))
+        fail(409, "Name unavailable.");
+      await run(
+        "INSERT INTO users(name,email,password,role,status) VALUES(?,?,?,'driver','pending')",
+        name,
+        email,
+        await passwordHash(password),
+      );
+      void deliverConfirmations();
+      return reply({ status: "pending", mailConfigured: Boolean(smtp) }, 201);
+    }
+    const login = field(data.email ?? data.name, 254);
+    const u = await get(
+      "SELECT * FROM users WHERE email=? OR (email IS NULL AND name=?)",
+      login,
+      login,
+    );
+    if (
+      !u ||
+      !timingSafeEqual(
+        Buffer.from(u.password),
+        Buffer.from(await passwordHash(password, u.password.split(":")[0])),
+      )
+    )
+      fail(401, "Incorrect Gmail address, legacy username or password.");
+    if (u.status !== "approved") fail(403, "Registration " + u.status + ".");
+    const token = secret();
+    await run("DELETE FROM sessions WHERE expires<=?", now);
+    await run(
+      "INSERT INTO sessions VALUES(?,?,?)",
+      hash(token),
+      u.id,
+      now + 604800000,
+    );
+    setHeader(
+      "Set-Cookie",
+      "vtc=" +
+        token +
+        "; HttpOnly; SameSite=Strict; Path=/; Max-Age=604800" +
+        (secure ? "; Secure" : ""),
+    );
+    return reply({ ok: true });
+  }
+  const cookie = /(?:^|;\s*)vtc=([\w-]+)/.exec(headers.cookie || "")?.[1] || "";
+  const tracked =
+    route === "POST /api/tracked" || route === "POST /api/check-tracker";
+  const user = tracked
+    ? await get(
+        "SELECT * FROM users WHERE token=? AND status='approved'",
+        hash(/^Bearer ([\w-]+)$/.exec(headers.authorization || "")?.[1] || ""),
+      )
+    : await get(
+        "SELECT u.* FROM users u JOIN sessions s ON s.uid=u.id WHERE s.hash=? AND s.expires>? AND u.status='approved'",
+        hash(cookie),
+        Date.now(),
+      );
+  if (!user) fail(401, "Sign in required.");
+  if (route === "POST /api/logout") {
+    await run("DELETE FROM sessions WHERE hash=?", hash(cookie));
+    setHeader(
+      "Set-Cookie",
+      "vtc=; Path=/; Max-Age=0; HttpOnly; SameSite=Strict",
+    );
+    return reply({ ok: true });
+  }
+  if (route === "POST /api/check-tracker") return reply({ ok: true });
+  if (route === "POST /api/token") {
+    const token = secret();
+    await run("UPDATE users SET token=? WHERE id=?", hash(token), user.id);
+    return reply({ token });
+  }
+  if (tracked && data.kind === "distance") {
+    const meters = Math.round(data.km * 1000);
+    if (
+      typeof data.km !== "number" ||
+      !Number.isSafeInteger(meters) ||
+      meters < 1 ||
+      meters > 100000000
+    )
+      fail(400, "Invalid driving distance.");
+    await run(
+      `INSERT INTO jobs(uid,source,status,event,meters)
+           VALUES(?,'distance','approved',?,?) ON CONFLICT(uid,event) DO NOTHING`,
+      user.id,
+      field(data.event, 200),
+      meters,
+    );
+    return reply({ ok: true });
+  }
+  if (route === "POST /api/manual" || tracked) {
+    const origin = field(data.origin),
+      destination = field(data.destination),
+      cargo = field(data.cargo);
+    const meters = Math.round(data.km * 1000);
+    if (
+      typeof data.km !== "number" ||
+      !Number.isSafeInteger(meters) ||
+      meters < 1 ||
+      meters > 100000000
+    )
+      fail(400, "Invalid distance.");
+    const event = tracked ? field(data.event, 200) : null;
+    await run(
+      "INSERT INTO jobs(uid,origin,destination,cargo,meters,evidence,source,status,event) VALUES(?,?,?,?,?,?,?,?,?) ON CONFLICT(uid,event) DO NOTHING",
+      user.id,
+      origin,
+      destination,
+      cargo,
+      meters,
+      tracked ? "" : field(data.evidence, 1000),
+      tracked ? "tracker" : "manual",
+      tracked ? "approved" : "pending",
+      event,
+    );
+    return reply({ ok: true });
+  }
+  if (route === "POST /api/member") {
+    if (user.role !== "admin") fail(403, "Admin required.");
+    if (!Number.isSafeInteger(data.id)) fail(400, "Invalid member.");
+    if (data.remove === true) {
+      if (data.id === user.id) fail(400, "You cannot remove your own account.");
+      if (
+        !(
+          await run(
+            "UPDATE users SET status='removed',token=NULL WHERE id=? AND status!='removed'",
+            data.id,
+          )
+        ).changes
+      )
+        fail(404, "Member unavailable.");
+    } else {
+      if (data.rank !== null && !ranks.some(([, name]) => name === data.rank))
+        fail(400, "Invalid rank.");
+      if (
+        !(
+          await run(
+            "UPDATE users SET assigned_rank=? WHERE id=? AND status='approved'",
+            data.rank,
+            data.id,
+          )
+        ).changes
+      )
+        fail(404, "Member unavailable.");
+    }
+    return reply({ ok: true });
+  }
+  if (route === "POST /api/recruitment") {
+    if (user.role !== "admin") fail(403, "Admin required.");
+    const { team, open, closes } = data;
+    if (
+      typeof team !== "string" ||
+      !Object.hasOwn(teams, team) ||
+      typeof open !== "boolean"
+    )
+      fail(400, "Invalid team settings.");
+    if (
+      closes !== null &&
+      (!Number.isSafeInteger(closes) ||
+        closes <= Date.now() ||
+        closes > 8640000000000000)
+    )
+      fail(400, "Choose a future closing time.");
+    await run(
+      "INSERT OR REPLACE INTO recruitment(team,enabled,closes) VALUES(?,?,?)",
+      team,
+      Number(open),
+      open ? closes : null,
+    );
+    return reply({ ok: true });
+  }
+  if (route === "POST /api/messages") {
+    const { id, team } = data;
+    if (user.role !== "admin" && id !== user.id)
+      fail(403, "Private conversation.");
+    if (
+      !Number.isSafeInteger(id) ||
+      typeof team !== "string" ||
+      !(await get(
+        "SELECT 1 FROM applications WHERE team=? AND uid=? AND status!='revoked' AND (motivation IS NOT NULL OR status IN ('pending','reviewing'))",
+        team,
+        id,
+      ))
+    )
+      fail(404, "Application unavailable.");
+    if (data.allowReplies !== undefined) {
+      if (user.role !== "admin") fail(403, "Admin required.");
+      if (typeof data.allowReplies !== "boolean")
+        fail(400, "Invalid reply permission.");
+      const enabled = Number(data.allowReplies);
+      await run(
+        `UPDATE applications SET allow_replies=?,
+          waiting=CASE WHEN status IN ('pending','reviewing') THEN ? ELSE 0 END,
+          status=CASE WHEN status='pending' AND ?=1 THEN 'reviewing' ELSE status END
+          WHERE team=? AND uid=? AND allow_replies!=?`,
+        enabled,
+        enabled,
+        enabled,
+        team,
+        id,
+        enabled,
+      );
+    }
+    if (data.message !== undefined) {
+      if (
+        !(
+          await run(
+            `INSERT INTO recruitment_messages(team,applicant,sender,message,sent)
+          SELECT team,uid,?,?,? FROM applications WHERE team=? AND uid=? AND status!='revoked'
+          AND (allow_replies=1 OR ?='admin')`,
+            user.id,
+            field(data.message, 2000),
+            Date.now(),
+            team,
+            id,
+            user.role,
+          )
+        ).changes
+      )
+        fail(403, "An admin must enable replies first.");
+    }
+    const messages = await all(
+      `SELECT m.id,u.name,u.role,m.message,m.sent FROM recruitment_messages m
+        LEFT JOIN users u ON u.id=m.sender WHERE m.team=? AND m.applicant=? ORDER BY m.id`,
+      team,
+      id,
+    );
+    const application = await get(
+      "SELECT allow_replies,waiting,status,reason FROM applications WHERE team=? AND uid=?",
+      team,
+      id,
+    );
+    return reply({
+      messages,
+      allowReplies: Boolean(application.allow_replies),
+      waiting: Boolean(application.waiting),
+      status: application.status,
+      reason: application.reason,
+    });
+  }
+  if (route === "POST /api/apply") {
+    const team = field(data.team, 2);
+    const answers = [data.motivation, data.experience, data.availability].map(
+      (value) => field(value, 1000),
+    );
+    if (
+      !(
+        await run(
+          `INSERT INTO applications(team,uid,motivation,experience,availability)
+          SELECT team,?,?,?,? FROM recruitment WHERE team=? AND enabled=1 AND (closes IS NULL OR closes>?)
+          ON CONFLICT(team,uid) DO UPDATE SET motivation=excluded.motivation,experience=excluded.experience,
+          availability=excluded.availability,status='pending',reason=NULL,allow_replies=0 WHERE applications.status IN ('declined','revoked')`,
+          user.id,
+          ...answers,
+          team,
+          Date.now(),
+        )
+      ).changes
+    )
+      fail(409, "Recruitment closed or already applied.");
+    return reply({ ok: true });
+  }
+  if (route === "POST /api/team") {
+    if (user.role !== "admin") fail(403, "Admin required.");
+    const { id, team, action } = data;
+    if (
+      !Number.isSafeInteger(id) ||
+      typeof team !== "string" ||
+      !Object.hasOwn(teams, team) ||
+      !(await get("SELECT id FROM users WHERE id=? AND status='approved'", id))
+    )
+      fail(400, "Invalid member or team.");
+    if (action === "assign") {
+      await run(
+        `INSERT INTO applications(team,uid,status) VALUES(?,?,'accepted')
+          ON CONFLICT(team,uid) DO UPDATE SET status='accepted',reason=NULL`,
+        team,
+        id,
+      );
+    } else {
+      if (!["review", "accept", "decline", "revoke"].includes(action))
+        fail(400, "Invalid decision.");
+      const status = {
+        review: "reviewing",
+        accept: "accepted",
+        decline: "declined",
+        revoke: "revoked",
+      }[action];
+      const current = action === "revoke" ? "accepted" : "pending";
+      const alternative =
+        action === "accept" || action === "decline" ? "reviewing" : current;
+      const reason =
+        action === "decline" && data.reason ? field(data.reason, 2000) : null;
+      if (
+        !(
+          await run(
+            "UPDATE applications SET status=?,reason=? WHERE team=? AND uid=? AND status IN (?,?)",
+            status,
+            reason,
+            team,
+            id,
+            current,
+            alternative,
+          )
+        ).changes
+      )
+        fail(409, "Application or role changed. Refresh and try again.");
+    }
+    return reply({ ok: true });
+  }
+  if (route === "POST /api/delete-job") {
+    if (user.role !== "admin") fail(403, "Admin required.");
+    if (!Number.isSafeInteger(data.id) || data.id < 1)
+      fail(400, "Invalid job.");
+    // Retain the event ID so a delayed tracker retry cannot restore this job.
+    if (
+      !(
+        await run(
+          "UPDATE jobs SET status='deleted' WHERE id=? AND status!='deleted'",
+          data.id,
+        )
+      ).changes
+    )
+      fail(404, "Job no longer exists.");
+    return reply({ ok: true });
+  }
+  if (route === "POST /api/review") {
+    if (user.role !== "admin") fail(403, "Admin required.");
+    const table = { job: "jobs", user: "users" }[data.kind];
+    if (
+      !["jobs", "users"].includes(table) ||
+      !["approved", "rejected"].includes(data.status) ||
+      !Number.isSafeInteger(data.id)
+    )
+      fail(400, "Invalid review.");
+    if (
+      !(
+        await run(
+          "UPDATE " + table + " SET status=? WHERE id=? AND status='pending'",
+          data.status,
+          data.id,
+        )
+      ).changes
+    )
+      fail(409, "No longer pending.");
+    return reply({ ok: true });
+  }
+  if (route === "GET /api/dashboard") {
+    const monday = new Date();
+    monday.setUTCHours(0, 0, 0, 0);
+    monday.setUTCDate(monday.getUTCDate() - ((monday.getUTCDay() + 6) % 7));
+    const weekStart = monday.getTime() / 1000;
+    const leaderboard = (
+      await all(
+        `SELECT u.id,u.name,u.assigned_rank, COUNT(j.id) FILTER (WHERE j.source!='distance') jobs, COALESCE(SUM(j.meters),0) meters,
+          COALESCE(SUM(j.meters) FILTER (WHERE j.source='distance'),0) extraMeters,
+          COUNT(j.id) FILTER (WHERE j.source!='distance' AND j.logged_at >= ? AND j.logged_at < ?) weeklyJobs,
+          COALESCE(SUM(j.meters) FILTER (WHERE j.logged_at >= ? AND j.logged_at < ?),0) weeklyMeters
+         FROM users u LEFT JOIN jobs j ON j.uid=u.id AND j.status='approved'
+         WHERE u.status='approved' GROUP BY u.id ORDER BY meters DESC,u.name,u.id`,
+        weekStart,
+        weekStart + 604800,
+        weekStart,
+        weekStart + 604800,
+      )
+    ).map((row) => {
+      const points = Math.floor(row.meters / 1000);
+      return { ...row, points, rank: row.assigned_rank ?? rank(points) };
+    });
+    const { points } = leaderboard.find((row) => row.id === user.id);
+    const next = ranks.find(([threshold]) => threshold > points);
+    const jobs = await all(
+      "SELECT id,origin,destination,cargo,meters/1000.0 km,status,source FROM jobs WHERE uid=? AND source!='distance' AND status!='deleted' ORDER BY id DESC",
+      user.id,
+    );
+    const admin = user.role === "admin";
+    return reply({
+      user: { id: user.id, name: user.name, role: user.role },
+      points,
+      rank: user.assigned_rank ?? rank(points),
+      assigned: Boolean(user.assigned_rank),
+      nextRank:
+        next && !user.assigned_rank ? { name: next[1], points: next[0] } : null,
+      members: admin
+        ? await all(`SELECT id,name,email,role,status,assigned_rank,
+          (SELECT group_concat(team) FROM applications WHERE uid=users.id AND status='accepted') teams
+          FROM users WHERE status!='removed' ORDER BY name`)
+        : [],
+      mailConfigured: admin && Boolean(smtp),
+      ranks: ranks.map(([, name]) => name),
+      recruitment: await openings(user.id, admin),
+      jobs,
+      leaderboard,
+      weekStart: monday.toISOString().slice(0, 10),
+      fleetJobs: admin
+        ? await all(
+            "SELECT j.id,u.name,origin,destination,cargo,meters/1000.0 km,source,j.status FROM jobs j JOIN users u ON u.id=j.uid WHERE j.source!='distance' AND j.status!='deleted' ORDER BY j.id DESC",
+          )
+        : [],
+      pendingUsers: admin
+        ? await all("SELECT id,name FROM users WHERE status='pending'")
+        : [],
+      pendingJobs: admin
+        ? await all(
+            "SELECT j.id,u.name,origin,destination,cargo,meters/1000.0 km,evidence FROM jobs j JOIN users u ON u.id=j.uid WHERE j.status='pending'",
+          )
+        : [],
+    });
+  }
+  fail(404, "Not found.");
+}

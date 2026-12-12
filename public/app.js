@@ -417,7 +417,7 @@ function fleetJobs(container) {
 }
 function members(container) {
   const box = panel("Members");
-  if (!data.mailConfigured) box.append(node("p", "Registration emails are paused. Configure SMTP on the server to send them."));
+  if (!data.mailConfigured) box.append(node("p", "Registration emails are paused. Configure an email sender to enable them."));
   for (const member of data.members) {
     const row = node("div", undefined, "row member");
     const info = node("div");

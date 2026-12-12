@@ -1,0 +1,17 @@
+{
+  "name": "norrfood-express",
+  "main": "worker.js",
+  "compatibility_date": "2026-12-01",
+  "compatibility_flags": ["nodejs_compat"],
+  "workers_dev": true,
+  "preview_urls": false,
+  "build": { "command": "node cloud-assets.js", "watch_dir": "public" },
+  "assets": { "directory": "./dist/assets" },
+  "rules": [{ "type": "Text", "globs": ["**/*.md"], "fallthrough": true }],
+  "d1_databases": [{
+    "binding": "DB",
+    "database_name": "norrfood-express",
+    "database_id": "7e42eccb-2297-4476-9166-6fd1876ab7d9"
+  }],
+  "triggers": { "crons": ["*/10 * * * *"] }
+}
