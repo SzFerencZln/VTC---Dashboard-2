@@ -357,14 +357,14 @@ function standings(container) {
   const filters = node("div",undefined,"board-filters");
   filters.append(
     toggles("Time period",[[false,"Overall"],[true,"This week"]],weeklyBoard,value=>weeklyBoard=value),
-    toggles("Rank by",[["points","Points"],["jobs","Jobs"],["free","Freeroam km"]],boardMetric,value=>boardMetric=value)
+    toggles("Rank by",[["points","Points"],["jobs","Jobs"],["free","Freeroam"]],boardMetric,value=>boardMetric=value)
   );
   const drivers = data.leaderboard.map(driver => {
     const meters = weeklyBoard ? driver.weeklyMeters : driver.meters;
     const free = weeklyBoard ? driver.weeklyExtraMeters : driver.extraMeters;
     return {
       name:driver.name, jobs:weeklyBoard ? driver.weeklyJobs : driver.jobs,
-      free, delivered:meters-free, points:Math.floor(meters/1000)
+      free, freePoints:Math.floor(free/1000), delivered:meters-free, points:Math.floor(meters/1000)
     };
   }).sort((a,b)=>b[boardMetric]-a[boardMetric] ||
     (boardMetric==="jobs" ? b.delivered-a.delivered : 0) || a.name.localeCompare(b.name));
@@ -373,9 +373,9 @@ function standings(container) {
   const stats = node("div",undefined,"stats");
   stats.append(metric("Overall points",number(sum("points")),km(sum("delivered")+sum("free"))+" total"),
     metric("Completed jobs",number(sum("jobs")),km(sum("delivered"))+" delivered"),
-    metric("Freeroam",km(sum("free")),"Outside deliveries"));
+    metric("Freeroam points",number(sum("freePoints")),km(sum("free"))+" outside deliveries"));
   const period = weeklyBoard ? "Since Monday, "+data.weekStart+" (UTC)" : "All time";
-  const headings = {points:"Overall points",jobs:"Completed jobs",free:"Freeroam distance"};
+  const headings = {points:"Overall points",jobs:"Completed jobs",free:"Freeroam points"};
   box.append(filters,node("p",period+" · Approved records only","sub"),stats,node("h3",headings[boardMetric]));
   for (const [index,d] of drivers.entries()) {
     const row = node("div",undefined,"row board-driver");
@@ -383,9 +383,9 @@ function standings(container) {
     const details = {
       points:number(d.jobs)+" jobs · "+km(d.delivered+d.free)+" total",
       jobs:km(d.delivered)+" delivered",
-      free:(d.free+d.delivered ? number(Math.round(100*d.free/(d.free+d.delivered)))+"% of driving distance" : "No driving recorded")
+      free:km(d.free)+(d.free+d.delivered ? " · "+number(Math.round(100*d.free/(d.free+d.delivered)))+"% of driving distance" : "")
     };
-    const score = {points:number(d.points)+" pts",jobs:number(d.jobs)+(d.jobs===1?" job":" jobs"),free:km(d.free)};
+    const score = {points:number(d.points)+" pts",jobs:number(d.jobs)+(d.jobs===1?" job":" jobs"),free:number(d.freePoints)+" pts"};
     info.append(node("strong",(index+1)+". "+d.name),node("p",details[boardMetric],"sub"));
     row.append(info,node("strong",score[boardMetric]));
     box.append(row);
