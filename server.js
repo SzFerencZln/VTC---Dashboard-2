@@ -73,6 +73,9 @@ WHEN NEW.status='removed' BEGIN
   UPDATE jobs SET status='deleted' WHERE uid=NEW.id AND status='pending';
 END;`);
 const applicationColumns = all("PRAGMA table_info(applications)");
+if (!applicationColumns.some(column => column.name === "waiting")) {
+  db.exec("ALTER TABLE applications ADD COLUMN waiting INTEGER NOT NULL DEFAULT 0");
+}
 if (!applicationColumns.some(column => column.name === "allow_replies")) {
   db.exec("ALTER TABLE applications ADD COLUMN allow_replies INTEGER NOT NULL DEFAULT 0");
 }
@@ -86,6 +89,19 @@ db.exec(`CREATE TABLE IF NOT EXISTS recruitment_messages(
   id INTEGER PRIMARY KEY, team TEXT NOT NULL, applicant INTEGER NOT NULL,
   sender INTEGER NOT NULL, message TEXT NOT NULL, sent INTEGER NOT NULL);
 CREATE INDEX IF NOT EXISTS conversation ON recruitment_messages(team,applicant,id);
+CREATE TRIGGER IF NOT EXISTS log_reply_request AFTER UPDATE OF waiting ON applications
+WHEN NEW.waiting=1 AND OLD.waiting=0 BEGIN
+  INSERT INTO recruitment_messages(team,applicant,sender,message,sent)
+    VALUES(NEW.team,NEW.uid,0,'Waiting for user response',unixepoch()*1000);
+END;
+CREATE TRIGGER IF NOT EXISTS acknowledge_reply AFTER INSERT ON recruitment_messages
+WHEN NEW.sender=NEW.applicant BEGIN
+  UPDATE applications SET waiting=0 WHERE team=NEW.team AND uid=NEW.applicant AND waiting=1;
+END;
+CREATE TRIGGER IF NOT EXISTS finish_wait AFTER UPDATE OF status ON applications
+WHEN NEW.status!='reviewing' AND NEW.waiting=1 BEGIN
+  UPDATE applications SET waiting=0 WHERE team=NEW.team AND uid=NEW.uid;
+END;
 CREATE TABLE IF NOT EXISTS registration_mail(uid INTEGER PRIMARY KEY);
   CREATE TRIGGER IF NOT EXISTS queue_confirmation AFTER INSERT ON users
   WHEN NEW.email IS NOT NULL AND NEW.status='pending' BEGIN
@@ -130,9 +146,10 @@ function openings(uid, admin) {
       team, name, closes: row?.closes ?? null,
       open: Boolean(row?.enabled && (!row.closes || row.closes > Date.now())),
       application: get("SELECT status FROM applications WHERE team=? AND uid=?",team,uid)?.status,
+      waiting: Boolean(get("SELECT waiting FROM applications WHERE team=? AND uid=?",team,uid)?.waiting),
       reason: get("SELECT reason FROM applications WHERE team=? AND uid=? AND status='declined'",team,uid)?.reason,
       canMessage: Boolean(get("SELECT 1 FROM applications WHERE team=? AND uid=? AND status!='revoked' AND (motivation IS NOT NULL OR status IN ('pending','reviewing'))",team,uid)),
-      applicants: admin ? all(`SELECT uid,name,motivation,experience,availability,a.status,a.reason FROM applications a JOIN users u ON u.id=a.uid
+      applicants: admin ? all(`SELECT uid,name,motivation,experience,availability,a.status,a.reason,a.waiting FROM applications a JOIN users u ON u.id=a.uid
         WHERE team=? AND (a.status IN ('pending','reviewing') OR (a.motivation IS NOT NULL AND a.status IN ('accepted','declined')))
         AND u.status='approved' ORDER BY a.status NOT IN ('pending','reviewing'), name`,team) : []
     };
@@ -366,7 +383,11 @@ const server = http.createServer(async (req, res) => {
       if (data.allowReplies !== undefined) {
         if (user.role !== "admin") fail(403,"Admin required.");
         if (typeof data.allowReplies !== "boolean") fail(400,"Invalid reply permission.");
-        run("UPDATE applications SET allow_replies=? WHERE team=? AND uid=?",Number(data.allowReplies),team,id);
+        const enabled = Number(data.allowReplies);
+        run(`UPDATE applications SET allow_replies=?,
+          waiting=CASE WHEN status IN ('pending','reviewing') THEN ? ELSE 0 END,
+          status=CASE WHEN status='pending' AND ?=1 THEN 'reviewing' ELSE status END
+          WHERE team=? AND uid=? AND allow_replies!=?`,enabled,enabled,enabled,team,id,enabled);
       }
       if (data.message !== undefined) {
         if (!run(`INSERT INTO recruitment_messages(team,applicant,sender,message,sent)
@@ -376,9 +397,10 @@ const server = http.createServer(async (req, res) => {
           fail(403,"An admin must enable replies first.");
       }
       const messages = all(`SELECT m.id,u.name,u.role,m.message,m.sent FROM recruitment_messages m
-        JOIN users u ON u.id=m.sender WHERE m.team=? AND m.applicant=? ORDER BY m.id`,team,id);
-      const application = get("SELECT allow_replies FROM applications WHERE team=? AND uid=?",team,id);
-      return reply({messages,allowReplies:Boolean(application?.allow_replies)});
+        LEFT JOIN users u ON u.id=m.sender WHERE m.team=? AND m.applicant=? ORDER BY m.id`,team,id);
+      const application = get("SELECT allow_replies,waiting,status,reason FROM applications WHERE team=? AND uid=?",team,id);
+      return reply({messages,allowReplies:Boolean(application.allow_replies),waiting:Boolean(application.waiting),
+        status:application.status,reason:application.reason});
     }
     if (route === "POST /api/apply") {
       const team = field(data.team,2);

@@ -169,9 +169,13 @@ test("membership, manual review, telemetry retries and promotions", async (t) =>
   assert.equal((await api("messages",{...chat,allowReplies:true},driver)).status,403);
   assert.equal((await (await api("messages",chat,driver)).json()).messages.length,1);
   await api("messages",{...chat,allowReplies:true},admin);
+  assert.equal((await dashboard(driver)).recruitment[2].waiting,true);
+  await api("messages",{...chat,allowReplies:true},admin);
   assert.equal((await api("messages",{...reply,team:"HR"},driver)).status,403);
   const response = await api("messages",{...chat,message:"Saturdays"},driver);
-  assert.deepEqual((await response.json()).messages.map(m=>m.message),["What days?","Saturdays"]);
+  assert.deepEqual((await response.json()).messages.map(m=>m.message),["What days?","Waiting for user response","Saturdays"]);
+  assert.equal((await dashboard(driver)).recruitment[2].waiting,false);
+  assert.equal((await dashboard(driver)).recruitment[2].application,"reviewing");
   await api("messages",{...chat,allowReplies:false},admin);
   assert.equal((await api("messages",reply,driver)).status,403);
   assert.equal((await api("messages",{...chat,id:pending.id+1},driver)).status,403);

@@ -462,7 +462,10 @@ function members(container) {
 const applicationLabels = {
   pending: "New", reviewing: "Pending review", accepted: "Accepted", declined: "Declined", revoked: "Role removed"
 };
-function privateMessages(dialog, team, id) {
+function applicationLabel(status, waiting) {
+  return waiting && status === "reviewing" ? "Waiting for user response" : applicationLabels[status];
+}
+function privateMessages(dialog, team, id, updateStatus) {
   const thread = node("div", undefined, "thread");
   thread.setAttribute("role", "log");
   const form = node("form");
@@ -487,8 +490,10 @@ function privateMessages(dialog, team, id) {
   async function sync(message, permissionChange) {
     const requestVersion = ++version;
     try {
-      const {messages,allowReplies} = await request("messages", {team, id, message, allowReplies:permissionChange});
+      const result = await request("messages", {team, id, message, allowReplies:permissionChange});
+      const {messages,allowReplies} = result;
       if (requestVersion === version) {
+        updateStatus(result);
         toggle.checked = Boolean(allowReplies);
         toggle.disabled = false;
         form.hidden = !admin && !allowReplies;
@@ -500,7 +505,7 @@ function privateMessages(dialog, team, id) {
         if (item.id <= latest) continue;
         if (!latest) thread.replaceChildren();
         latest = item.id;
-        const sender = item.name + (item.role === "admin" ? " · Admin" : "");
+        const sender = item.name ? item.name + (item.role === "admin" ? " · Admin" : "") : "Application status";
         thread.append(node("strong",sender), node("small",new Date(item.sent).toLocaleString(),"sub"), node("p",item.message));
         thread.scrollTop = thread.scrollHeight;
       }
@@ -535,7 +540,7 @@ function privateMessages(dialog, team, id) {
 function viewApplication(team, person, badge) {
   const dialog = node("dialog", undefined, "application-dialog");
   dialog.setAttribute("aria-label", person.name + " application");
-  const status = node("p", applicationLabels[person.status], "overline");
+  const status = node("p", applicationLabel(person.status,person.waiting), "overline");
   dialog.append(node("h2", person.name), node("p", team.name), status);
   const admin = data.user.role === "admin";
   if (admin) for (const [label, answer] of [["Motivation", person.motivation], ["Experience", person.experience], ["Availability", person.availability]]) {
@@ -581,7 +586,21 @@ function viewApplication(team, person, badge) {
   }
   renderActions();
   dialog.append(feedback, actions);
-  privateMessages(dialog, team.team, person.uid);
+  privateMessages(dialog, team.team, person.uid, result => {
+    const changed = person.status !== result.status;
+    person.status = result.status;
+    person.waiting = result.waiting;
+    person.reason = result.reason;
+    status.textContent = applicationLabel(person.status, person.waiting);
+    if (admin) badge.textContent = status.textContent;
+    else {
+      team.application = result.status;
+      team.waiting = result.waiting;
+      team.reason = result.reason;
+      badge.textContent = "Status: " + status.textContent;
+    }
+    if (changed) renderActions();
+  });
   dialog.onclose = () => dialog.remove();
   document.body.append(dialog);
   dialog.showModal();
@@ -617,18 +636,19 @@ function recruitment(container) {
       for (const person of team.applicants) {
         const row = node("div",undefined,"row");
         const info = node("div");
-        const badge = node("p",applicationLabels[person.status],"sub");
+        const badge = node("p",applicationLabel(person.status,person.waiting),"sub");
         info.append(node("strong",person.name),badge);
         row.append(info, button("View", () => viewApplication(team,person,badge)));
         box.append(row);
       }
     } else {
-      if (team.application) box.append(node("p", "Status: " + applicationLabels[team.application]));
+      const badge = node("p", "Status: " + applicationLabel(team.application,team.waiting));
+      if (team.application) box.append(badge);
       if (team.reason) box.append(node("p", "Reason for declining: " + team.reason));
       if (team.canMessage) {
         box.append(button("Messages", () => viewApplication(team, {
-          uid: data.user.id, name: data.user.name, status: team.application, reason: team.reason
-        })));
+          uid: data.user.id, name: data.user.name, status: team.application, reason: team.reason, waiting:team.waiting
+        },badge)));
       }
       if (team.open && !["pending","reviewing","accepted"].includes(team.application)) {
         const form = node("form");
