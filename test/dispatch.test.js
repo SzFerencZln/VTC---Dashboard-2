@@ -102,6 +102,7 @@ test("membership, manual review, telemetry retries and promotions", async (t) =>
     evidence: "Delivery receipt A",
   };
   await api("manual", { ...job, status: "approved" }, driver);
+  assert.deepEqual((await dashboard(driver)).recentJobs,[]);
   assert.equal((await dashboard(driver)).points, 0);
   const [{ id }] = (await dashboard(admin)).pendingJobs;
   const review = { id, kind: "job", status: "approved" };
@@ -109,6 +110,8 @@ test("membership, manual review, telemetry retries and promotions", async (t) =>
   assert.equal((await api("review", review, admin)).status, 200);
   assert.equal((await api("review", review, admin)).status, 409);
   const promoted = await dashboard(driver);
+  assert.equal(promoted.recentJobs[0].name,"Hauler");
+  assert.equal(promoted.recentJobs[0].evidence,undefined);
   assert.equal(promoted.points, 1000);
   assert.equal(promoted.rank, "Driver");
   const entry = promoted.leaderboard.find(d => d.name === "Hauler");
@@ -150,6 +153,13 @@ test("membership, manual review, telemetry retries and promotions", async (t) =>
   const totals = driving.leaderboard.find(row => row.id === driving.user.id);
   assert.equal(totals.weeklyMeters,1250);
   assert.equal(totals.weeklyExtraMeters,1250);
+  assert.deepEqual(driving.recentJobs,[]);
+  const feed = new DatabaseSync(path.join(dir,"dispatch.sqlite"));
+  for (let i=0;i<12;i++)
+    feed.prepare("INSERT INTO jobs(uid,source,status,cargo,meters,logged_at) VALUES(1,'tracker','approved',?,1000,?)").run("Cargo "+i,100-i);
+  assert.deepEqual((await dashboard(driver)).recentJobs.map(j=>j.cargo),Array.from({length:10},(_,i)=>"Cargo "+i));
+  feed.exec("DELETE FROM jobs WHERE uid=1 AND source='tracker' AND logged_at BETWEEN 89 AND 100");
+  feed.close();
   assert.equal(totals.extraMeters,1250);
   assert.equal(totals.weeklyJobs,0);
   await api("token", {}, driver);

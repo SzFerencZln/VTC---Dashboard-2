@@ -148,7 +148,7 @@ window.addEventListener("pageshow", checkExpiry);
 function showAuth() {
   fleetPage = 1;
   fleetSize = 25;
-  for (const state of [overviewPaging,historyPaging,boardPaging]) {
+  for (const state of [historyPaging,boardPaging]) {
     state.page = 1;
     state.size = state.sizes[0];
   }
@@ -325,17 +325,20 @@ function overview(container) {
     ),
   );
   const columns = node("div", undefined, "columns"),
-    fleet = panel("Fleet leaderboard");
-  pagedList(fleet,data.leaderboard,overviewPaging,(driver,position) => {
-    const row = node("div", undefined, "row"),
-      info = node("div");
-    info.append(
-      node("strong", position + ". " + driver.name),
-      node("p", driver.rank, "sub"),
-    );
-    row.append(info, node("strong", number(driver.points) + " pts"));
-    return row;
-  });
+    fleet = panel("Recent VTC jobs","recent-jobs");
+  const recent = data.recentJobs || [];
+  fleet.append(node("p",recent.length ? "Latest 10 approved deliveries across the fleet" : "No approved deliveries yet.","sub"));
+  for (const job of recent) {
+    const row = node("div",undefined,"row");
+    const heading = node("div",undefined,"recent-heading");
+    heading.append(node("strong",job.name),node("strong",number(job.km)+" km"));
+    const logged = job.logged_at ? new Date(job.logged_at*1000).toLocaleString(undefined,{
+      month:"short",day:"numeric",hour:"2-digit",minute:"2-digit"
+    }) : "";
+    row.append(heading,node("p",job.origin+" → "+job.destination),
+      node("small",[job.cargo,logged].filter(Boolean).join(" · "),"sub"));
+    fleet.append(row);
+  }
   columns.append(history(data.jobs), fleet);
   container.append(stats, columns);
 }
@@ -352,7 +355,6 @@ function pageControls(current,pages,go) {
   controls.append(prev,jump,next);
   return controls;
 }
-const overviewPaging = {page:1,size:25,sizes:[25,50,100],label:"Drivers"};
 const historyPaging = {page:1,size:25,sizes:[25,50,100],label:"Jobs"};
 const boardPaging = {page:1,size:0,sizes:[0,25,50,100],label:"Drivers"};
 let weeklyBoard = false, boardMetric = "points";

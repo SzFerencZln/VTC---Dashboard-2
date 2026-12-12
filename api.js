@@ -552,6 +552,10 @@ export async function dispatch({
       recruitment: await openings(user.id),
       jobs,
       leaderboard,
+      recentJobs: await all(`SELECT u.name,j.origin,j.destination,j.cargo,j.meters/1000.0 AS km,j.logged_at
+        FROM jobs j JOIN users u ON u.id=j.uid
+        WHERE u.status='approved' AND j.status='approved' AND j.source IN ('manual','tracker')
+        ORDER BY j.logged_at DESC,j.id DESC LIMIT 10`),
       weekStart: monday.toISOString().slice(0, 10),
       pendingUsers: staff
         ? await all("SELECT id,name,CASE WHEN ?=1 THEN email END AS email,driver_application FROM users WHERE status='pending' AND role='driver'", Number(admin))

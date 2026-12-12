@@ -486,6 +486,11 @@ nav [aria-current="page"] {
 .columns .fleet-pager { width: 100%; gap: .3rem; }
 .columns .fleet-pager :is(button,select) { font-size: .85rem; padding: .65rem .45rem; }
 .columns .paged-list .row { flex-wrap: wrap; }
+.recent-jobs { align-self: start; }
+.recent-jobs .row { display: block; }
+.recent-heading { display: flex; justify-content: space-between; gap: .75rem; flex-wrap: wrap; }
+.recent-heading strong:last-child { color: var(--orange); white-space: nowrap; }
+.recent-jobs .row p { color: var(--ink); }
 .fleet-pager { justify-content: center; }
 .fleet-pager select, .fleet-toolbar label select {
   font: inherit;
