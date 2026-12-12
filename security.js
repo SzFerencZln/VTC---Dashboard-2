@@ -127,6 +127,10 @@ export function security({get, all, run, passwordHash, address, factorKey, sendC
     if (action === "revoke") {
       if (data.sid === "others")
         await run("DELETE FROM sessions WHERE uid=? AND hash!=?",user.id,session);
+      else if (Array.isArray(data.sids) && data.sids.length && data.sids.every(id=>typeof id==="string"))
+        await run(`DELETE FROM sessions WHERE uid=? AND hash!=? AND hash IN
+          (SELECT hash FROM session_devices WHERE sid IN (SELECT value FROM json_each(?)))`,
+          user.id,session,JSON.stringify(data.sids));
       else if (typeof data.sid === "string")
         await run("DELETE FROM sessions WHERE uid=? AND hash!=? AND hash=(SELECT hash FROM session_devices WHERE sid=?)",user.id,session,data.sid);
       else fail(400,"Choose a session.");

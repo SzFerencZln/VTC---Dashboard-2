@@ -151,6 +151,11 @@ main {
 .settings-layout .panel > * { max-width: 39rem; }
 .settings-layout .panel > h2 { font-size: clamp(1.4rem, 2.4vw, 1.8rem); }
 .settings-layout .panel > p { margin: .5rem 0 1.5rem; }
+#settings-sessions .actions { margin-bottom: 1rem; }
+#settings-sessions button:disabled { opacity: .55; cursor: default; }
+.settings-layout .session-row { align-items: center; flex-wrap: wrap; }
+.session-row div { flex: 1 1 10rem; }
+.session-row input { width: 1.2rem; height: 1.2rem; accent-color: var(--orange); cursor: pointer; }
 .settings-layout form > button { justify-self: start; padding-inline: 1.35rem; }
 .settings-layout select {
   width: 100%;

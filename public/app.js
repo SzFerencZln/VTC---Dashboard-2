@@ -1277,21 +1277,41 @@ function securityPanel(container) {
     } else {
       password.append(node("p","Forgot your password? Email resets require a verified recovery address. See Recovery email for details."));
     }
+    const selected = new Set();
     const revoke = async sid => {
-      await update("revoke",{sid});
+      await update("revoke",Array.isArray(sid) ? {sids:sid} : {sid});
       await load();
       notice("Session access revoked.");
     };
+    const bulk = button("Sign out selected",()=>revoke([...selected]),"primary");
+    bulk.disabled = true;
+    if (info.sessions.length>1) {
+      sessions.append(node("p","Select browsers to sign out. This session will stay signed in."));
+      const actions = node("div",undefined,"actions");
+      actions.append(bulk,button("Sign out all other sessions",()=>revoke("others")));
+      sessions.append(actions);
+    }
     for (const session of info.sessions) {
-      const row = node("div",undefined,"row");
+      const row = node("div",undefined,"row session-row");
       const details = node("div");
+      if (!session.current && session.sid) {
+        const check = node("input");
+        check.type = "checkbox";
+        check.setAttribute("aria-label","Select "+(session.device || "earlier session")+" expiring "+new Date(session.expires).toLocaleString());
+        check.onchange = () => {
+          if (check.checked) selected.add(session.sid);
+          else selected.delete(session.sid);
+          bulk.disabled = !selected.size;
+          bulk.textContent = selected.size ? "Sign out selected ("+selected.size+")" : "Sign out selected";
+        };
+        row.append(check);
+      }
       details.append(node("strong",(session.device || "Earlier session") + (session.current ? " · This session" : "")),
         node("p","Expires " + new Date(session.expires).toLocaleString(),"sub"));
       row.append(details);
       if (!session.current && session.sid) row.append(button("Sign out",()=>revoke(session.sid)));
       sessions.append(row);
     }
-    if (info.sessions.length>1) sessions.append(button("Sign out all other sessions",()=>revoke("others")));
   }
   void load().catch(error => {root.textContent = error.message;});
 }

@@ -121,6 +121,22 @@ test("fleet jobs limits, ordering and last-page deletion",async t=>{
   assert.equal((await page({page:5})).body.page,4);
 });
 
+test("bulk sign-out preserves current, unselected and other users' sessions",async t=>{
+  const {api,settings,run}=fixture(t);
+  const first=(await api("login",login)).session;
+  for(let i=0;i<4;i++) await api("login",login);
+  run("INSERT INTO users(name,password,role,status) SELECT 'driver',password,'driver','approved' FROM users WHERE id=1");
+  const other=(await api("login",{name:"driver",password})).session;
+  const foreign=(await settings(other,"list")).body.sessions[0].sid;
+  const ids=(await settings(first,"list")).body.sessions.map(s=>s.sid);
+  assert.equal(ids.length,5);
+  assert.equal((await settings(first,"revoke",{sids:[foreign,ids[0],ids[1],ids[3]]})).status,200);
+  assert.deepEqual((await settings(first,"list")).body.sessions.map(s=>s.sid),[ids[0],ids[2],ids[4]]);
+  assert.equal((await settings(other,"list")).status,200);
+  await settings(first,"revoke",{sid:"others"});
+  assert.equal((await settings(first,"list")).body.sessions.length,1);
+});
+
 test("session revocation and password changes invalidate prior access",async t=>{
   const {api,settings}=fixture(t);
   const first=(await api("login",login)).session;
