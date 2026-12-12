@@ -472,12 +472,29 @@ function privateMessages(dialog, team, id) {
   const send = node("button", "Send message", "primary");
   const error = node("p");
   error.setAttribute("role", "alert");
-  form.append(label, send, error);
-  dialog.append(node("h3", "Private conversation"), node("p", "Only the applicant and admins can read this thread.", "sub"), thread, form);
+  const admin = data.user.role === "admin";
+  const permission = node("label", "Allow applicant replies", "team-toggle");
+  const toggle = node("input");
+  toggle.type = "checkbox";
+  toggle.disabled = true;
+  permission.prepend(toggle);
+  const locked = node("p", "You can reply when an admin requests a response.", "sub");
+  form.hidden = !admin;
+  form.append(label, send);
+  dialog.append(node("h3", "Private conversation"), node("p", "Only the applicant and admins can read this thread.", "sub"), thread, admin ? permission : locked, form, error);
   let latest = 0;
-  async function sync(message) {
+  let version = 0;
+  async function sync(message, permissionChange) {
+    const requestVersion = ++version;
     try {
-      const {messages} = await request("messages", {team, id, message});
+      const {messages,allowReplies} = await request("messages", {team, id, message, allowReplies:permissionChange});
+      if (requestVersion === version) {
+        toggle.checked = Boolean(allowReplies);
+        toggle.disabled = false;
+        form.hidden = !admin && !allowReplies;
+        locked.hidden = Boolean(allowReplies);
+        error.textContent = "";
+      }
       if (!messages.length && !latest) thread.textContent = "No messages yet.";
       for (const item of messages) {
         if (item.id <= latest) continue;
@@ -492,10 +509,18 @@ function privateMessages(dialog, team, id) {
         error.textContent = "";
       }
     } catch (err) {
+      if (permissionChange !== undefined) {
+        toggle.checked = !permissionChange;
+        toggle.disabled = false;
+      }
       error.textContent = err.message;
       if (err.status === 401 || err.status === 403) dialog.close();
     }
   }
+  toggle.onchange = () => {
+    toggle.disabled = true;
+    void sync(undefined, toggle.checked);
+  };
   form.onsubmit = async event => {
     event.preventDefault();
     if (!input.value.trim() || send.disabled) return;
@@ -504,7 +529,7 @@ function privateMessages(dialog, team, id) {
     send.disabled = input.readOnly = false;
   };
   void sync();
-  const timer = setInterval(() => { if (!document.hidden) void sync(); }, 6000);
+  const timer = setInterval(() => { if (!document.hidden && (!admin || !toggle.disabled)) void sync(); }, 6000);
   dialog.addEventListener("close", () => clearInterval(timer), {once:true});
 }
 function viewApplication(team, person, badge) {

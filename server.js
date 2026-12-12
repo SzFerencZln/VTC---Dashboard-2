@@ -73,6 +73,9 @@ WHEN NEW.status='removed' BEGIN
   UPDATE jobs SET status='deleted' WHERE uid=NEW.id AND status='pending';
 END;`);
 const applicationColumns = all("PRAGMA table_info(applications)");
+if (!applicationColumns.some(column => column.name === "allow_replies")) {
+  db.exec("ALTER TABLE applications ADD COLUMN allow_replies INTEGER NOT NULL DEFAULT 0");
+}
 for (const column of ["motivation", "experience", "availability", "status", "reason"]) {
   if (!applicationColumns.some(item => item.name === column)) {
     const defaults = column === "status" ? " DEFAULT 'pending'" : "";
@@ -360,13 +363,22 @@ const server = http.createServer(async (req, res) => {
       if (!Number.isSafeInteger(id) || typeof team !== "string" ||
           !get("SELECT 1 FROM applications WHERE team=? AND uid=? AND status!='revoked' AND (motivation IS NOT NULL OR status IN ('pending','reviewing'))",team,id))
         fail(404,"Application unavailable.");
+      if (data.allowReplies !== undefined) {
+        if (user.role !== "admin") fail(403,"Admin required.");
+        if (typeof data.allowReplies !== "boolean") fail(400,"Invalid reply permission.");
+        run("UPDATE applications SET allow_replies=? WHERE team=? AND uid=?",Number(data.allowReplies),team,id);
+      }
       if (data.message !== undefined) {
-        run("INSERT INTO recruitment_messages(team,applicant,sender,message,sent) VALUES(?,?,?,?,?)",
-          team,id,user.id,field(data.message,2000),Date.now());
+        if (!run(`INSERT INTO recruitment_messages(team,applicant,sender,message,sent)
+          SELECT team,uid,?,?,? FROM applications WHERE team=? AND uid=? AND status!='revoked'
+          AND (allow_replies=1 OR ?='admin')`,
+          user.id,field(data.message,2000),Date.now(),team,id,user.role).changes)
+          fail(403,"An admin must enable replies first.");
       }
       const messages = all(`SELECT m.id,u.name,u.role,m.message,m.sent FROM recruitment_messages m
         JOIN users u ON u.id=m.sender WHERE m.team=? AND m.applicant=? ORDER BY m.id`,team,id);
-      return reply({messages});
+      const application = get("SELECT allow_replies FROM applications WHERE team=? AND uid=?",team,id);
+      return reply({messages,allowReplies:Boolean(application?.allow_replies)});
     }
     if (route === "POST /api/apply") {
       const team = field(data.team,2);
@@ -374,7 +386,7 @@ const server = http.createServer(async (req, res) => {
       if (!run(`INSERT INTO applications(team,uid,motivation,experience,availability)
           SELECT team,?,?,?,? FROM recruitment WHERE team=? AND enabled=1 AND (closes IS NULL OR closes>?)
           ON CONFLICT(team,uid) DO UPDATE SET motivation=excluded.motivation,experience=excluded.experience,
-          availability=excluded.availability,status='pending',reason=NULL WHERE applications.status IN ('declined','revoked')`,
+          availability=excluded.availability,status='pending',reason=NULL,allow_replies=0 WHERE applications.status IN ('declined','revoked')`,
           user.id,...answers,team,Date.now()).changes) fail(409,"Recruitment closed or already applied.");
       return reply({ok:true});
     }
