@@ -146,6 +146,7 @@ function checkExpiry() {
 document.addEventListener("visibilitychange", checkExpiry);
 window.addEventListener("pageshow", checkExpiry);
 function showAuth() {
+  restoreResetForm();
   clearTimeout(expiryTimer);
   $("#auth-form").elements.stayLoggedIn.checked = false;
   document.querySelectorAll("dialog[open]").forEach(dialog => dialog.close());
@@ -166,6 +167,14 @@ function resetStage(enterCode) {
   $("#send-reset").hidden = $("#send-reset").disabled = enterCode;
   $("#reset-toggle").textContent = enterCode ? "Request another code" : "I already have a code";
 }
+function restoreResetForm() {
+  $("#auth-form").after($("#forgot"));
+  $("#forgot").open = false;
+  $("#reset-form").reset();
+  $("#reset-form").elements.email.readOnly = false;
+  $("#reset-status").textContent = "";
+  resetStage(false);
+}
 $("#reset-toggle").onclick = () => {
   resetStage($("#reset-fields").hidden);
   $("#reset-status").textContent = "";
@@ -184,10 +193,7 @@ $("#reset-form").onsubmit = async event => {
       resetStage(true);
       status.textContent = "If this verified address matches an approved account, check your inbox. Codes expire in 15 minutes.";
     } else {
-      form.reset();
-      resetStage(false);
-      status.textContent = "";
-      selectMode("login");
+      showAuth();
       $("#auth-form").elements.name.value = fields.email;
       $("#auth-form").elements.password.value = "";
       notice("Password reset. Sign in again and pair your tracker with a new code.");
@@ -230,8 +236,17 @@ async function refresh() {
   if (!data) return;
   $("#auth").hidden = true;
   $("#dashboard").hidden = false;
+  const settings = button("Settings", () => {
+    if (page !== "Settings") {
+      page = "Settings";
+      render();
+    }
+    $("#dashboard h1").focus();
+  });
+  settings.id = "settings";
   $("#account").replaceChildren(
     node("strong", data.user.name),
+    settings,
     button("Sign out", async () => {
       await request("logout", {});
       showAuth();
@@ -883,6 +898,7 @@ function securityPanel(container) {
     const email = panel("Recovery email");
     const password = panel("Change password");
     const sessions = panel("Active sessions");
+    restoreResetForm();
     root.replaceChildren(factor,email,password,sessions);
     factor.append(node("span",info.factor ? "Enabled" : "Off","overline"));
     if (info.factor) {
@@ -942,6 +958,13 @@ function securityPanel(container) {
       Object.assign(field.querySelector("input"),{minLength:12,maxLength:256,autocomplete:"new-password"});
       change.submit.before(field);
     }
+    if (info.verified) {
+      $("#reset-form").elements.email.value = info.email;
+      $("#reset-form").elements.email.readOnly = true;
+      password.append($("#forgot"));
+    } else {
+      password.append(node("p","Forgot your password? Email resets require a verified recovery address. See Recovery email for details."));
+    }
     const revoke = async sid => {
       await update("revoke",{sid});
       await load();
@@ -967,8 +990,11 @@ function render() {
   if (data.recruitment) pages.Recruitment = recruitment;
   if (data.staff && data.members) pages.Members = members;
   if (data.user.role === "admin") pages["Fleet jobs"] = fleetJobs;
-  pages.Security = securityPanel;
-  if (!pages[page]) page = "Overview";
+  const settings = page === "Settings";
+  if (!settings && !pages[page]) page = "Overview";
+  $("#dashboard h1").textContent = settings ? "Settings" : "Dispatch board.";
+  $("#settings").setAttribute("aria-current", settings ? "page" : "false");
+  restoreResetForm();
   const nav = $("#nav"),
     container = $("#content");
   nav.replaceChildren();
@@ -982,7 +1008,8 @@ function render() {
     if (name === page) link.setAttribute("aria-current", "page");
     nav.append(link);
   }
-  pages[page](container);
+  if (settings) securityPanel(container);
+  else pages[page](container);
 }
 refresh().catch((error) => {
   showAuth();

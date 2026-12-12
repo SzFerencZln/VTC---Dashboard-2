@@ -16,7 +16,7 @@ For cloud registration receipts, verification and password recovery, set `npx wr
 
 On a new Worker, set `AUTH_FACTOR_KEY` once as a secret containing 32 cryptographically random bytes encoded as 64 lowercase hex characters. Keep this key stable across deployments. The local server creates its separate key in the private data directory as `factor.key`. Preserve it when moving an installation. Replacing the key prevents existing authenticator secrets from being decrypted.
 
-Use Security to verify your Gmail address before relying on password recovery. A reset invalidates browser sessions and unpairs the tracker. It leaves two-factor authentication enabled. Keep the single-use 2FA recovery code offline. Using it together with your password disables 2FA, signs out previous sessions and lets you enroll again.
+Use Settings to verify your Gmail address before relying on password recovery. A reset invalidates browser sessions and unpairs the tracker. It leaves two-factor authentication enabled. Keep the single-use 2FA recovery code offline. Using it together with your password disables 2FA, signs out previous sessions and lets you enroll again.
 
 Pair trackers from the live URL after old deliveries finish uploading. Use the same Windows account and close both games before running setup. The cloud fleet has independent tracker keys.
 
