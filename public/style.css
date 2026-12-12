@@ -482,6 +482,10 @@ nav [aria-current="page"] {
 .board-driver > strong { color: var(--orange); white-space: nowrap; }
 .fleet-toolbar { margin: 1rem 0 1.4rem; }
 .fleet-toolbar label { margin: 0; }
+.columns .fleet-toolbar { gap: .6rem; }
+.columns .fleet-pager { width: 100%; gap: .3rem; }
+.columns .fleet-pager :is(button,select) { font-size: .85rem; padding: .65rem .45rem; }
+.columns .paged-list .row { flex-wrap: wrap; }
 .fleet-pager { justify-content: center; }
 .fleet-pager select, .fleet-toolbar label select {
   font: inherit;

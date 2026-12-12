@@ -148,8 +148,10 @@ window.addEventListener("pageshow", checkExpiry);
 function showAuth() {
   fleetPage = 1;
   fleetSize = 25;
-  boardPage = 1;
-  boardSize = 0;
+  for (const state of [overviewPaging,historyPaging,boardPaging]) {
+    state.page = 1;
+    state.size = state.sizes[0];
+  }
   settingsSection = "password";
   restoreResetForm();
   clearTimeout(expiryTimer);
@@ -283,7 +285,7 @@ function history(list) {
         "No jobs logged yet. Connect the tracker or submit a manual job.",
       ),
     );
-  for (const job of list) {
+  pagedList(box,list,historyPaging,job => {
     const row = node("div", undefined, "row"),
       info = node("div");
     info.append(
@@ -295,8 +297,8 @@ function history(list) {
       ),
     );
     row.append(info, node("span", job.status, "tag " + job.status));
-    box.append(row);
-  }
+    return row;
+  });
   return box;
 }
 function overview(container) {
@@ -324,16 +326,16 @@ function overview(container) {
   );
   const columns = node("div", undefined, "columns"),
     fleet = panel("Fleet leaderboard");
-  for (const [i, driver] of data.leaderboard.entries()) {
+  pagedList(fleet,data.leaderboard,overviewPaging,(driver,position) => {
     const row = node("div", undefined, "row"),
       info = node("div");
     info.append(
-      node("strong", i + 1 + ". " + driver.name),
+      node("strong", position + ". " + driver.name),
       node("p", driver.rank, "sub"),
     );
     row.append(info, node("strong", number(driver.points) + " pts"));
-    fleet.append(row);
-  }
+    return row;
+  });
   columns.append(history(data.jobs), fleet);
   container.append(stats, columns);
 }
@@ -350,7 +352,10 @@ function pageControls(current,pages,go) {
   controls.append(prev,jump,next);
   return controls;
 }
-let weeklyBoard = false, boardMetric = "points", boardPage = 1, boardSize = 0;
+const overviewPaging = {page:1,size:25,sizes:[25,50,100],label:"Drivers"};
+const historyPaging = {page:1,size:25,sizes:[25,50,100],label:"Jobs"};
+const boardPaging = {page:1,size:0,sizes:[0,25,50,100],label:"Drivers"};
+let weeklyBoard = false, boardMetric = "points";
 function standings(container) {
   const box = panel("Fleet leaderboard");
   container.append(box);
@@ -361,7 +366,7 @@ function standings(container) {
     for (const [value,title] of options) {
       const control = button(title,()=>{
         set(value);
-        boardPage = 1;
+        boardPaging.page = 1;
         render();
         $("#content [aria-label='"+label+"'] [aria-pressed=true]").focus({preventScroll:true});
       });
@@ -393,34 +398,7 @@ function standings(container) {
   const period = weeklyBoard ? "Since Monday, "+data.weekStart+" (UTC)" : "All time";
   const headings = {points:"Overall points",jobs:"Completed jobs",free:"Freeroam points"};
   box.append(filters,node("p",period+" · Approved records only","sub"),stats,node("h3",headings[boardMetric]));
-  const size = boardSize || Math.max(1,drivers.length);
-  const pages = Math.max(1,Math.ceil(drivers.length/size));
-  boardPage = Math.min(boardPage,pages);
-  const offset = (boardPage-1)*size;
-  const visible = drivers.slice(offset,offset+size);
-  function go(page) {
-    boardPage = page;
-    render();
-    const toolbar = $("#content .fleet-toolbar");
-    toolbar.scrollIntoView({block:"nearest"});
-    (toolbar.querySelector(".fleet-pager select") || toolbar.querySelector("select")).focus({preventScroll:true});
-  }
-  const toolbar = node("div",undefined,"fleet-toolbar");
-  const label = node("label","Drivers per page");
-  const limit = node("select");
-  for (const n of [0,25,50,100]) limit.add(new Option(n || "All",n,false,n===boardSize));
-  limit.onchange = () => {
-    boardSize = Number(limit.value);
-    go(1);
-    $("#content .fleet-toolbar label select").focus({preventScroll:true});
-  };
-  label.append(limit);
-  const summary = node("span",drivers.length ? (offset+1)+"–"+(offset+visible.length)+" of "+number(drivers.length)+" drivers" : "No drivers yet.","sub");
-  summary.setAttribute("role","status");
-  toolbar.append(label,summary);
-  if (pages>1) toolbar.append(pageControls(boardPage,pages,go));
-  box.append(toolbar);
-  for (const [index,d] of visible.entries()) {
+  pagedList(box,drivers,boardPaging,(d,position) => {
     const row = node("div",undefined,"row board-driver");
     const info = node("div");
     const details = {
@@ -429,11 +407,47 @@ function standings(container) {
       free:km(d.free)+(d.free+d.delivered ? " · "+number(Math.round(100*d.free/(d.free+d.delivered)))+"% of driving distance" : "")
     };
     const score = {points:number(d.points)+" pts",jobs:number(d.jobs)+(d.jobs===1?" job":" jobs"),free:number(d.freePoints)+" pts"};
-    info.append(node("strong",(offset+index+1)+". "+d.name),node("p",details[boardMetric],"sub"));
+    info.append(node("strong",position+". "+d.name),node("p",details[boardMetric],"sub"));
     row.append(info,node("strong",score[boardMetric]));
-    box.append(row);
+    return row;
+  });
+}
+function pagedList(box,items,state,makeRow) {
+  const toolbar = node("div",undefined,"fleet-toolbar");
+  const label = node("label",state.label+" per page");
+  const limit = node("select");
+  for (const n of state.sizes) limit.add(new Option(n || "All",n,false,n===state.size));
+  label.append(limit);
+  const summary = node("span","","sub");
+  summary.setAttribute("role","status");
+  const list = node("div",undefined,"paged-list");
+  box.append(toolbar,list);
+  function go(page) {
+    draw(page);
+    toolbar.scrollIntoView({block:"nearest"});
+    (toolbar.querySelector(".fleet-pager select") || limit).focus({preventScroll:true});
   }
-  if (pages>1) box.append(pageControls(boardPage,pages,go));
+  function draw(page) {
+    const size = state.size || Math.max(1,items.length);
+    const pages = Math.max(1,Math.ceil(items.length/size));
+    state.page = Math.min(page,pages);
+    const offset = (state.page-1)*size;
+    const visible = items.slice(offset,offset+size);
+    const noun = state.label.toLowerCase();
+    summary.textContent = items.length ? (offset+1)+"–"+(offset+visible.length)+" of "+number(items.length)+" "+noun : "0 "+noun;
+    toolbar.replaceChildren(label,summary);
+    list.replaceChildren(...visible.map((item,i)=>makeRow(item,offset+i+1)));
+    if (pages>1) {
+      toolbar.append(pageControls(state.page,pages,go));
+      list.append(pageControls(state.page,pages,go));
+    }
+  }
+  limit.onchange = () => {
+    state.size = Number(limit.value);
+    draw(1);
+    limit.focus({preventScroll:true});
+  };
+  draw(state.page);
 }
 function inputField(label, name, type = "text") {
   const field = node("label", label),
