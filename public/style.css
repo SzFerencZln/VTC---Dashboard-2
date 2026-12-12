@@ -648,4 +648,38 @@ nav [aria-current="page"] {
   border-radius: .6rem;
 }
 .thread small { display: block; }
+.convoys > .titlebar { margin-bottom: 1.25rem; }
+.convoys h2, .convoy-dialog h2 { margin: 0; letter-spacing: -.035em; }
+.convoy-grid { display: grid; grid-template-columns: minmax(18rem, .85fr) minmax(0, 1.7fr); gap: 1.25rem; align-items: start; }
+.convoy-agenda { display: grid; gap: 1rem; min-width: 0; }
+.convoy-agenda > .actions { gap: .45rem; }
+.convoy-card, .convoy-dialog { overflow-wrap: anywhere; }
+.convoy-card h2 { margin: .45rem 0 .85rem; }
+.convoy-card p { margin: .5rem 0 1rem; }
+.convoy-notes { white-space: pre-wrap; }
+.convoy-times { display: grid; grid-template-columns: 1fr 1fr; gap: 1rem; padding: 1rem; margin-bottom: 1rem; border-radius: .6rem; background: var(--bg); }
+.convoy-times > div { display: grid; gap: .2rem; align-content: start; }
+.convoy-times strong { font-size: 1.25rem; }
+.convoy-calendar { padding: clamp(.85rem,2vw,1.4rem); }
+.convoy-calendar .titlebar button { padding: .3rem .85rem; font-size: 1.25rem; }
+.convoy-days { display: grid; grid-template-columns: repeat(7,minmax(0,1fr)); gap: .18rem; text-align: center; margin: 1rem 0; }
+.convoy-days small { color: var(--muted); margin: .35rem 0; }
+.convoy-days button { position: relative; border-color: transparent; padding: .55rem 0; font-size: .88rem; }
+.convoy-days button[aria-current] { border-color: var(--orange); }
+.convoy-days button[aria-pressed=true] { background: var(--orange); color: var(--bg); }
+.convoy-days .has-convoy::after { content: ""; position: absolute; width: .32rem; height: .32rem; border-radius: 50%; bottom: .1rem; left: calc(50% - .16rem); background: var(--orange); }
+.convoy-days .has-convoy[aria-pressed=true]::after { background: var(--bg); }
+.convoy-key { color: var(--orange); font-size: .86rem; margin: .65rem 0 .15rem; }
+.convoy-dialog { width: min(94vw,40rem); }
+.convoy-dialog .titlebar { margin-bottom: 1rem; }
+.convoy-dialog select { font: inherit; color: var(--ink); background: var(--bg); padding: .7rem; border: 1px solid var(--line); border-radius: .4rem; }
+.convoy-dialog label, .convoy-dialog input { min-width: 0; }
+.convoy-dialog .row { align-items: center; }
+@media (max-width: 820px) {
+  .convoy-grid { grid-template-columns: minmax(0,1fr); }
+  .convoy-agenda > .actions { display: grid; grid-template-columns: 1fr 1fr; }
+  .convoy-agenda > .actions button { padding-inline: .35rem; }
+  .convoys .titlebar, .convoy-dialog .titlebar { flex-wrap: wrap; }
+  .convoy-dialog { padding: 1rem; }
+}
 .application-dialog label[hidden] { display: none; }

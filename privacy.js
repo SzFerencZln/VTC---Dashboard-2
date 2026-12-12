@@ -87,7 +87,10 @@ export async function privacy({user, data, auth, all, get, run, reply, audit, se
   const sessions = await all(`SELECT device,expires FROM sessions LEFT JOIN session_devices USING(hash)
     WHERE uid=? AND expires>?`,uid,now);
   const activity = await all("SELECT action,recorded,actor=? AS by_you FROM staff_activity WHERE actor=? OR subject=? ORDER BY id",uid,uid,uid);
+  const convoys = await all(`SELECT c.title,c.game,c.server,c.origin,c.destination,c.meeting,c.departure,
+    c.cancelled,s.joined,s.attendance FROM convoy_signups s JOIN convoys c ON c.id=s.convoy
+    WHERE s.uid=? ORDER BY c.departure`,uid);
   return reply({exportedAt:new Date(now).toISOString(),timestamps:"Unix milliseconds",
     profile,driverApplication:JSON.parse(user.driver_application || "null"),jobs,applications,messages,
-    sessions,activity,privacyRequests:await mine()});
+    sessions,activity,convoys,privacyRequests:await mine()});
 }

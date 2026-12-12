@@ -41,6 +41,63 @@ function fixture(t) {
   return {api,settings,run,get,inbox};
 }
 
+test("convoy scheduling, private rosters, attendance controls and privacy",async t=>{
+  const {api,run,get}=fixture(t);
+  const admin=(await api("login",login)).session;
+  const sessions=[];
+  for(const name of ["planner","controller","member","hr"]){
+    run("INSERT INTO users(name,password,role,status) SELECT ?,password,'driver','approved' FROM users WHERE id=1",name);
+    sessions.push((await api("login",{name,password})).session);
+  }
+  const [planner,controller,member,hr]=sessions;
+  run("INSERT INTO applications(team,uid,status) VALUES('ET',2,'accepted'),('CC',3,'accepted'),('HR',5,'accepted')");
+  const event={title:"Winter run",game:"ETS2",server:"Simulation 1",origin:"Berlin",destination:"Hamburg",
+    meeting:Date.now()+600000,departure:Date.now()+1200000};
+  const call=(cookie,action,fields={})=>api("convoys",{action,...fields},cookie);
+  const list=async cookie=>(await call(cookie,"list")).body.events;
+  for(const cookie of [controller,member,hr])
+    assert.equal((await call(cookie,"create",event)).status,403);
+  assert.equal((await call(planner,"create",{...event,departure:event.meeting})).status,400);
+  const {id}=(await call(planner,"create",event)).body;
+  const ref={id,revision:1};
+  assert.equal((await call(member,"join",{...ref,uid:2})).status,200);
+  assert.equal((await call(member,"join",ref)).status,409);
+  assert.equal((await call(member,"leave",ref)).status,200);
+  assert.equal((await call(member,"join",ref)).status,200);
+  assert.equal((await call(member,"roster",ref)).status,403);
+  assert.equal((await call(hr,"roster",ref)).status,403);
+  assert.equal((await call(planner,"roster",ref)).body.drivers[0].name,"member");
+  assert.equal((await call(controller,"edit",{...ref,...event})).status,403);
+  assert.equal((await call(planner,"edit",{...ref,...event,title:"Updated"})).status,200);
+  assert.equal((await call(planner,"cancel",ref)).status,409);
+  ref.revision++;
+  assert.equal((await list(member))[0].mine,"registered");
+  const mark={...ref,uid:4,previous:"registered",status:"present"};
+  assert.equal((await call(controller,"attendance",mark)).status,409);
+  run("UPDATE convoys SET meeting=? WHERE id=?",Date.now()-60000,id);
+  assert.equal((await call(planner,"attendance",mark)).status,403);
+  assert.equal((await call(controller,"attendance",{...mark,uid:3})).status,403);
+  assert.equal((await call(controller,"attendance",{...mark,status:"absent"})).status,409);
+  assert.equal((await call(controller,"attendance",mark)).status,200);
+  assert.equal((await call(member,"leave",ref)).status,409);
+  assert.equal((await list(member))[0].attended,1);
+  run("UPDATE convoys SET departure=? WHERE id=?",Date.now()-1000,id);
+  assert.equal((await call(admin,"join",ref)).status,409);
+  assert.equal((await call(admin,"attendance",{...mark,previous:"present",status:"absent"})).status,200);
+  assert.equal((await list(member))[0].absent,1);
+  const file=await api("privacy",{action:"export",password},member);
+  assert.equal(file.body.convoys[0].attendance,"absent");
+  const second=(await call(admin,"create",event)).body;
+  const cancel={id:second.id,revision:1};
+  assert.equal((await call(controller,"cancel",cancel)).status,403);
+  assert.equal((await call(planner,"cancel",cancel)).status,200);
+  assert.equal((await call(member,"join",{...cancel,revision:2})).status,409);
+  run("UPDATE applications SET status='revoked' WHERE team='ET'");
+  assert.equal((await call(planner,"create",event)).status,403);
+  assert.equal((await api("privacy",{action:"erase",password,confirmation:"DELETE"},member)).status,200);
+  assert.equal(get("SELECT count(*) n FROM convoy_signups").n,0);
+});
+
 test("fleet jobs limits, ordering and last-page deletion",async t=>{
   const {api,run}=fixture(t);
   const admin=(await api("login",login)).session;

@@ -1,6 +1,7 @@
 import { randomBytes, createHash } from "node:crypto";
 import { security, deviceName } from "./security.js";
 import { privacy } from "./privacy.js";
+import { convoys } from "./convoys.js";
 const secret = () => randomBytes(32).toString("base64url");
 const hash = (value) => createHash("sha256").update(value).digest("hex");
 const ranks = [
@@ -182,6 +183,8 @@ export async function dispatch({
     user.id,action,subject,Date.now());
   if (route === "POST /api/privacy")
     return privacy({user,data,auth,all,get,run,reply,audit,setHeader,session:hash(cookie)});
+  if (route === "POST /api/convoys")
+    return convoys({user,data,all,get,run,reply,audit,field,fail});
   const managesTeam = team => admin || (staff && ["CC","ET"].includes(team));
   async function canReview(team, id) {
     return admin || (managesTeam(team) && id !== user.id && Number.isSafeInteger(id) &&

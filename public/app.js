@@ -1297,7 +1297,7 @@ function securityPanel(container) {
 }
 function render() {
   clearTimeout(deadlineTimer);
-  const pages = { Overview: overview, Leaderboard: standings, "Log a job": manual, Tracker: tracker };
+  const pages = { Overview: overview, Leaderboard: standings, Convoys: convoyCalendar, "Log a job": manual, Tracker: tracker };
   if (data.staff) pages[data.user.role === "admin" ? "Admin review" : "Driver applications"] = reviews;
   if (data.recruitment) pages.Recruitment = recruitment;
   if (data.staff && data.members) pages.Members = members;
