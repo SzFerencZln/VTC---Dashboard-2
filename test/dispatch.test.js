@@ -156,6 +156,10 @@ test("membership, manual review, telemetry retries and promotions", async (t) =>
   assert.equal((await dashboard(driver)).recruitment[0].open,false);
   assert.equal((await api("apply",application,admin)).status,409);
   const decision = {team:"HR",id:pending.id,action:"accept"};
+  const reviewTeam = {...decision,action:"review"};
+  assert.equal((await api("team",reviewTeam,driver)).status,403);
+  assert.equal((await api("team",reviewTeam,admin)).status,200);
+  assert.equal((await dashboard(driver)).recruitment[0].application,"reviewing");
   await api("recruitment",{team:"ET",open:true,closes:null},admin);
   await api("apply",{...application,team:"ET"},driver);
   assert.equal((await api("team",{...decision,team:"ET",action:"decline"},admin)).status,200);
@@ -163,6 +167,8 @@ test("membership, manual review, telemetry retries and promotions", async (t) =>
   assert.equal((await api("team",decision,driver)).status,403);
   assert.equal((await api("team",decision,admin)).status,200);
   assert.equal((await dashboard(driver)).recruitment[0].application,"accepted");
+  assert.equal((await api("team",reviewTeam,admin)).status,409);
+  assert.equal((await dashboard(admin)).recruitment[0].applicants[0].status,"accepted");
   assert.equal((await api("team",{...decision,team:"CC",action:"assign"},admin)).status,200);
   assert.equal((await dashboard(driver)).recruitment[1].application,"accepted");
   const remove = {id:pending.id,remove:true};

@@ -123,8 +123,9 @@ function openings(uid, admin) {
       team, name, closes: row?.closes ?? null,
       open: Boolean(row?.enabled && (!row.closes || row.closes > Date.now())),
       application: get("SELECT status FROM applications WHERE team=? AND uid=?",team,uid)?.status,
-      applicants: admin ? all(`SELECT uid,name,motivation,experience,availability FROM applications a JOIN users u ON u.id=a.uid
-        WHERE team=? AND a.status='pending' AND u.status='approved' ORDER BY name`,team) : []
+      applicants: admin ? all(`SELECT uid,name,motivation,experience,availability,a.status FROM applications a JOIN users u ON u.id=a.uid
+        WHERE team=? AND (a.status IN ('pending','reviewing') OR (a.motivation IS NOT NULL AND a.status IN ('accepted','declined')))
+        AND u.status='approved' ORDER BY a.status NOT IN ('pending','reviewing'), name`,team) : []
     };
   });
 }
@@ -366,10 +367,12 @@ const server = http.createServer(async (req, res) => {
         run(`INSERT INTO applications(team,uid,status) VALUES(?,?,'accepted')
           ON CONFLICT(team,uid) DO UPDATE SET status='accepted'`,team,id);
       } else {
-        if (!["accept","decline","revoke"].includes(action)) fail(400,"Invalid decision.");
-        const status = {accept:"accepted",decline:"declined",revoke:"revoked"}[action];
-        if (!run("UPDATE applications SET status=? WHERE team=? AND uid=? AND status=?",
-          status,team,id,action === "revoke" ? "accepted" : "pending").changes)
+        if (!["review","accept","decline","revoke"].includes(action)) fail(400,"Invalid decision.");
+        const status = {review:"reviewing",accept:"accepted",decline:"declined",revoke:"revoked"}[action];
+        const current = action === "revoke" ? "accepted" : "pending";
+        const alternative = action === "accept" || action === "decline" ? "reviewing" : current;
+        if (!run("UPDATE applications SET status=? WHERE team=? AND uid=? AND status IN (?,?)",
+          status,team,id,current,alternative).changes)
           fail(409,"Application or role changed. Refresh and try again.");
       }
       return reply({ok:true});

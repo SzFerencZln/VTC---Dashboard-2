@@ -430,3 +430,16 @@ nav [aria-current="page"] {
     display: none;
   }
 }
+.application-dialog {
+  width: min(32rem, 92vw);
+  max-height: 85vh;
+  background: var(--card);
+  color: var(--ink);
+  border: 1px solid var(--line);
+  border-radius: 1rem;
+  padding: 1.5rem;
+  overflow-wrap: anywhere;
+}
+.application-dialog p { white-space: pre-wrap; }
+.application-dialog::backdrop { background: #000a; }
+.application-dialog .actions { flex-wrap: wrap; }

@@ -459,6 +459,52 @@ function members(container) {
   }
   container.append(box);
 }
+const applicationLabels = {
+  pending: "New", reviewing: "Pending review", accepted: "Accepted", declined: "Declined", revoked: "Role removed"
+};
+function viewApplication(team, person, badge) {
+  const dialog = node("dialog", undefined, "application-dialog");
+  dialog.setAttribute("aria-label", person.name + " application");
+  const status = node("p", applicationLabels[person.status], "overline");
+  dialog.append(node("h2", person.name), node("p", team.name), status);
+  for (const [label, answer] of [["Motivation", person.motivation], ["Experience", person.experience], ["Availability", person.availability]]) {
+    dialog.append(node("h3", label), node("p", answer || "No answer recorded"));
+  }
+  const feedback = node("p");
+  feedback.setAttribute("role", "alert");
+  const actions = node("div", undefined, "actions");
+  function renderActions() {
+    actions.replaceChildren();
+    const choices = person.status === "pending" ? [["Mark pending review","review","reviewing"]]
+      : person.status === "reviewing" ? [["Accept","accept","accepted"],["Decline","decline","declined"]] : [];
+    for (const [label, action, next] of choices) {
+      actions.append(button(label, async () => {
+        for (const control of actions.children) control.disabled = true;
+        try {
+          await request("team", {id:person.uid, team:team.team, action});
+          person.status = next;
+          if (next === "accepted") {
+            const member = data.members.find(item => item.id === person.uid);
+            if (member) member.teams = [member.teams, team.team].filter(Boolean).join(",");
+          }
+          badge.textContent = status.textContent = applicationLabels[next];
+          feedback.textContent = "Status saved.";
+          renderActions();
+          actions.firstElementChild.focus();
+        } catch (error) {
+          feedback.textContent = error.message;
+          for (const control of actions.children) control.disabled = false;
+        }
+      }, action === "decline" ? "remove" : "primary"));
+    }
+    actions.append(button("Close", () => dialog.close()));
+  }
+  renderActions();
+  dialog.append(feedback, actions);
+  dialog.onclose = () => dialog.remove();
+  document.body.append(dialog);
+  dialog.showModal();
+}
 let deadlineTimer;
 function recruitment(container) {
   const grid = node("div", undefined, "stats");
@@ -486,30 +532,18 @@ function recruitment(container) {
       }
       until.append(date);
       settings.push({team, checkbox, date});
-      box.append(label, until, node("h3", "Pending applications (" + team.applicants.length + ")"));
+      box.append(label, until, node("h3", "Applications (" + team.applicants.length + ")"));
       for (const person of team.applicants) {
-        const details = node("details");
-        details.append(node("summary",person.name),
-          node("p","Motivation: " + (person.motivation || "Earlier application without form answers")),
-          node("p","Experience: " + (person.experience || "—")),
-          node("p","Availability: " + (person.availability || "—")));
-        const actions = node("div",undefined,"actions");
-        for (const decision of ["Accept","Decline"]) {
-          actions.append(button(decision,async () => {
-            await request("team",{id:person.uid,team:team.team,action:decision.toLowerCase()});
-            await refresh();
-            notice("Decision saved for " + person.name + ".");
-          }));
-        }
-        details.append(actions);
-        box.append(details);
+        const row = node("div",undefined,"row");
+        const info = node("div");
+        const badge = node("p",applicationLabels[person.status],"sub");
+        info.append(node("strong",person.name),badge);
+        row.append(info, button("View", () => viewApplication(team,person,badge)));
+        box.append(row);
       }
     } else {
-      if (team.application) box.append(node("p", {
-        accepted:"You’re on this team.", pending:"Application awaiting review.",
-        declined:"Application declined.", revoked:"Role removed."
-      }[team.application]));
-      if (team.open && !["pending","accepted"].includes(team.application)) {
+      if (team.application) box.append(node("p", "Status: " + applicationLabels[team.application]));
+      if (team.open && !["pending","reviewing","accepted"].includes(team.application)) {
         const form = node("form");
         const submit = node("button","Submit application","primary");
         form.append(inputField("Why would you like to join " + team.team + "?","motivation","textarea"),
