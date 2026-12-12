@@ -77,8 +77,9 @@ class Setup : Form {
             }
             var start = new ProcessStartInfo {
                 FileName = Path.Combine(Environment.SystemDirectory, @"WindowsPowerShell\v1.0\powershell.exe"),
-                WorkingDirectory = temp,
-                Arguments = @"-NoProfile -NonInteractive -ExecutionPolicy RemoteSigned -File .\Install.ps1 DesktopSetup",
+                WorkingDirectory = Path.GetTempPath(),
+                Arguments = "-NoProfile -NonInteractive -ExecutionPolicy RemoteSigned -File \"" +
+                    Path.Combine(temp, "Install.ps1") + "\" DesktopSetup",
                 CreateNoWindow = true, UseShellExecute = false,
                 RedirectStandardInput = true, RedirectStandardError = true
             };
@@ -94,6 +95,11 @@ class Setup : Form {
                     throw new Exception(message.Length == 0 ? "Windows could not complete setup." : message);
                 }
             }
-        } finally { Directory.Delete(temp, true); }
+        } finally {
+            // A transient Windows file lock must not override the installation result.
+            try { Directory.Delete(temp, true); }
+            catch (IOException) { }
+            catch (UnauthorizedAccessException) { }
+        }
     }
 }

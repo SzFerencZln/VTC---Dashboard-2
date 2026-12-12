@@ -81,6 +81,7 @@ $arguments = "-NoProfile -ExecutionPolicy RemoteSigned -WindowStyle Hidden -File
 $linkPath = Join-Path ([Environment]::GetFolderPath('Startup')) 'VTC Dispatch Tracker.lnk'
 $link = (New-Object -ComObject WScript.Shell).CreateShortcut($linkPath)
 $link.TargetPath = $exe
+$link.WorkingDirectory = $profileDir
 $link.Arguments = $arguments
 $link.WindowStyle = 7
 $link.Save()
@@ -88,5 +89,5 @@ $link.Save()
 Get-CimInstance Win32_Process -Filter "Name='powershell.exe'" | Where-Object {
     $_.CommandLine -and $_.CommandLine.EndsWith("-File `"$watch`"",[StringComparison]::OrdinalIgnoreCase)
 } | ForEach-Object { Stop-Process -Id $_.ProcessId -ErrorAction SilentlyContinue }
-Start-Process $exe -ArgumentList $arguments -WindowStyle Hidden
+Start-Process $exe -ArgumentList $arguments -WorkingDirectory $profileDir -WindowStyle Hidden
 Write-Host 'Tracker paired. Restart the game and accept its SDK plugin prompt. The dashboard can stay closed.'
