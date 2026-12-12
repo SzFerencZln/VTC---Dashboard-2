@@ -76,6 +76,9 @@ if (!applicationColumns.some((column) => column.name === "waiting")) {
     "ALTER TABLE applications ADD COLUMN waiting INTEGER NOT NULL DEFAULT 0",
   );
 }
+if (!applicationColumns.some(column => column.name === "hr_visible")) {
+  db.exec("ALTER TABLE applications ADD COLUMN hr_visible INTEGER NOT NULL DEFAULT 0");
+}
 if (!applicationColumns.some((column) => column.name === "allow_replies")) {
   db.exec(
     "ALTER TABLE applications ADD COLUMN allow_replies INTEGER NOT NULL DEFAULT 0",

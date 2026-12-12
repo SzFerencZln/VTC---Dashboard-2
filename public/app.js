@@ -75,7 +75,7 @@ function selectMode(value) {
     ? "Join the fleet"
     : "Driver sign-in";
   $("#auth-help").textContent = registering
-    ? "Use a Gmail address and create a separate dashboard password. An admin must approve your registration."
+    ? "Use a Gmail address and create a separate dashboard password. HR or an admin must approve your registration."
     : "Sign in to track deliveries and view your rank.";
   $("#auth-submit").textContent = registering
     ? "Request registration"
@@ -85,7 +85,7 @@ function selectMode(value) {
     : "current-password";
   if (applying) {
     $("#auth-heading").textContent = "Apply to be a driver";
-    $("#auth-help").textContent = "New drivers can apply and request an account in one step. Create a dashboard password of at least 8 characters. An admin will review your answers before you can sign in.";
+    $("#auth-help").textContent = "New drivers can apply and request an account in one step. Create a dashboard password of at least 8 characters. HR or an admin will review your answers before you can sign in.";
     $("#auth-submit").textContent = "Send driver application";
   }
   notice();
@@ -136,7 +136,7 @@ $("#auth-form").onsubmit = (event) => {
       form.elements.email.value = "";
       selectMode("login");
       notice(
-        (applying ? "Driver application sent. " : "Registration submitted. ") + (result.mailConfigured ? "Confirmation email queued. " : "Email delivery is unavailable. ") + "An admin must approve your account before sign-in.",
+        (applying ? "Driver application sent. " : "Registration submitted. ") + (result.mailConfigured ? "Confirmation email queued. " : "Email delivery is unavailable. ") + "HR or an admin must approve your account before sign-in.",
       );
     } else await refresh();
   });
@@ -212,7 +212,7 @@ function overview(container) {
         ? number(data.nextRank.points - data.points) +
             " points to " +
             data.nextRank.name
-        : data.assigned ? "Assigned by admin" : "Highest rank achieved",
+        : data.assigned ? "Assigned by staff" : "Highest rank achieved",
     ),
     metric(
       "Approved jobs",
@@ -389,6 +389,7 @@ function reviews(container) {
     ["job", "Manual jobs", data.pendingJobs],
     ["user", "Registrations & driver applications", data.pendingUsers],
   ]) {
+    if (kind === "job" && data.user.role !== "admin") continue;
     const box = panel(title);
     if (!items.length) box.append(node("p", "Nothing awaiting review."));
     for (const item of items) {
@@ -405,7 +406,7 @@ function reviews(container) {
           ["Gmail", item.email], ["TruckersMP", answers.profile],
           ["Driving experience", answers.experience], ["Why join us?", answers.motivation],
           ["Availability", answers.availability],
-        ]) details.append(node("strong", label), node("p", answer));
+        ]) if (answer) details.append(node("strong", label), node("p", answer));
         info.append(details);
       }
       if (kind === "job")
@@ -464,20 +465,22 @@ function fleetJobs(container) {
   container.append(box);
 }
 function members(container) {
+  const admin = data.user.role === "admin";
   const box = panel("Members");
-  if (!data.mailConfigured) box.append(node("p", "Registration emails are paused. Configure an email sender to enable them."));
+  if (admin && !data.mailConfigured) box.append(node("p", "Registration emails are paused. Configure an email sender to enable them."));
   for (const member of data.members) {
     const row = node("div", undefined, "row member");
     const info = node("div");
     const driver = data.leaderboard.find(d => d.id === member.id);
-    info.append(node("strong", member.name), node("p", member.email || "Legacy account", "sub"),
+    info.append(node("strong", member.name), node("p", admin ? member.email || "Legacy account" : member.teams || "", "sub"),
       node("p", [member.role, member.status, driver?.rank].filter(Boolean).join(" · "), "sub"));
     row.append(info);
-    if (driver) {
+    if (driver && admin) {
       const roles = node("div", undefined, "actions");
       for (const {team,name} of data.recruitment) {
         const assigned = member.teams?.split(",").includes(team);
         const control = button((assigned ? "Remove " : "Assign ") + team, async () => {
+          if (team === "HR" && !assigned && !confirm("Give " + member.name + " access to driver approvals, rank changes and CC/ET recruitment conversations?")) return;
           await request("team", {id:member.id,team,action:assigned ? "revoke" : "assign"});
           await refresh();
           notice(name + " role updated for " + member.name + ".");
@@ -486,6 +489,8 @@ function members(container) {
         roles.append(control);
       }
       info.append(roles);
+    }
+    if (driver && (admin || (member.role === "driver" && member.id !== data.user.id))) {
       const select = node("select");
       select.setAttribute("aria-label", "Rank for " + member.name);
       select.add(new Option("Automatic (points)", ""));
@@ -497,7 +502,7 @@ function members(container) {
         notice("Rank updated for " + member.name + ".");
       }));
     }
-    if (member.id !== data.user.id) row.append(button("Remove", async () => {
+    if (admin && member.id !== data.user.id) row.append(button("Remove", async () => {
       if (!confirm("Remove " + member.name + " from the fleet? This revokes access and cancels pending jobs. Past deliveries remain on file.")) return;
       await request("member", {id: member.id, remove: true});
       await refresh();
@@ -513,7 +518,7 @@ const applicationLabels = {
 function applicationLabel(status, waiting) {
   return waiting && status === "reviewing" ? "Waiting for user response" : applicationLabels[status];
 }
-function privateMessages(dialog, team, id, updateStatus) {
+function privateMessages(dialog, team, id, reviewer, hrVisible, updateStatus) {
   const thread = node("div", undefined, "thread");
   thread.setAttribute("role", "log");
   const form = node("form");
@@ -523,16 +528,16 @@ function privateMessages(dialog, team, id, updateStatus) {
   const send = node("button", "Send message", "primary");
   const error = node("p");
   error.setAttribute("role", "alert");
-  const admin = data.user.role === "admin";
   const permission = node("label", "Allow applicant replies", "team-toggle");
   const toggle = node("input");
   toggle.type = "checkbox";
   toggle.disabled = true;
   permission.prepend(toggle);
-  const locked = node("p", "You can reply when an admin requests a response.", "sub");
-  form.hidden = !admin;
+  const locked = node("p", "You can reply when a reviewer requests a response.", "sub");
+  form.hidden = !reviewer;
   form.append(label, send);
-  dialog.append(node("h3", "Private conversation"), node("p", "Only the applicant and admins can read this thread.", "sub"), thread, admin ? permission : locked, form, error);
+  const audience = hrVisible ? "Visible to the applicant, HR and admins." : "Visible to the applicant and admins.";
+  dialog.append(node("h3", "Private conversation"), node("p", audience, "sub"), thread, reviewer ? permission : locked, form, error);
   let latest = 0;
   let version = 0;
   async function sync(message, permissionChange) {
@@ -544,7 +549,7 @@ function privateMessages(dialog, team, id, updateStatus) {
         updateStatus(result);
         toggle.checked = Boolean(allowReplies);
         toggle.disabled = false;
-        form.hidden = !admin && !allowReplies;
+        form.hidden = !reviewer && !allowReplies;
         locked.hidden = Boolean(allowReplies);
         error.textContent = "";
       }
@@ -582,7 +587,7 @@ function privateMessages(dialog, team, id, updateStatus) {
     send.disabled = input.readOnly = false;
   };
   void sync();
-  const timer = setInterval(() => { if (!document.hidden && (!admin || !toggle.disabled)) void sync(); }, 6000);
+  const timer = setInterval(() => { if (!document.hidden && (!reviewer || !toggle.disabled)) void sync(); }, 6000);
   dialog.addEventListener("close", () => clearInterval(timer), {once:true});
 }
 function viewApplication(team, person, badge) {
@@ -590,8 +595,8 @@ function viewApplication(team, person, badge) {
   dialog.setAttribute("aria-label", person.name + " application");
   const status = node("p", applicationLabel(person.status,person.waiting), "overline");
   dialog.append(node("h2", person.name), node("p", team.name), status);
-  const admin = data.user.role === "admin";
-  if (admin) for (const [label, answer] of [["Motivation", person.motivation], ["Experience", person.experience], ["Availability", person.availability]]) {
+  const reviewer = team.canManage && person.uid !== data.user.id;
+  if (reviewer) for (const [label, answer] of [["Motivation", person.motivation], ["Experience", person.experience], ["Availability", person.availability]]) {
     dialog.append(node("h3", label), node("p", answer || "No answer recorded"));
   }
   const feedback = node("p");
@@ -603,10 +608,10 @@ function viewApplication(team, person, badge) {
   const explanation = node("p");
   dialog.append(reason, explanation);
   function renderActions() {
-    reason.hidden = !admin || person.status !== "reviewing";
+    reason.hidden = !reviewer || person.status !== "reviewing";
     explanation.textContent = person.reason ? "Reason for declining: " + person.reason : "";
     actions.replaceChildren();
-    const choices = !admin ? [] : person.status === "pending" ? [["Mark pending review","review","reviewing"]]
+    const choices = !reviewer ? [] : person.status === "pending" ? [["Mark pending review","review","reviewing"]]
       : person.status === "reviewing" ? [["Accept","accept","accepted"],["Decline","decline","declined"]] : [];
     for (const [label, action, next] of choices) {
       actions.append(button(label, async () => {
@@ -634,13 +639,13 @@ function viewApplication(team, person, badge) {
   }
   renderActions();
   dialog.append(feedback, actions);
-  privateMessages(dialog, team.team, person.uid, result => {
+  privateMessages(dialog, team.team, person.uid, reviewer, person.hr_visible ?? team.hrVisible, result => {
     const changed = person.status !== result.status;
     person.status = result.status;
     person.waiting = result.waiting;
     person.reason = result.reason;
     status.textContent = applicationLabel(person.status, person.waiting);
-    if (admin) badge.textContent = status.textContent;
+    if (reviewer) badge.textContent = status.textContent;
     else {
       team.application = result.status;
       team.waiting = result.waiting;
@@ -663,7 +668,7 @@ function recruitment(container) {
     box.append(status);
     if (team.open && team.closes)
       box.append(node("p", "Closes " + new Date(team.closes).toLocaleString(), "sub"));
-    if (data.user.role === "admin") {
+    if (team.canManage) {
       const label = node("label", "Open recruitment", "team-toggle");
       const checkbox = node("input");
       checkbox.type = "checkbox";
@@ -689,7 +694,8 @@ function recruitment(container) {
         row.append(info, button("View", () => viewApplication(team,person,badge)));
         box.append(row);
       }
-    } else {
+    }
+    if (data.user.role !== "admin") {
       const badge = node("p", "Status: " + applicationLabel(team.application,team.waiting));
       if (team.application) box.append(badge);
       if (team.reason) box.append(node("p", "Reason for declining: " + team.reason));
@@ -700,6 +706,8 @@ function recruitment(container) {
       }
       if (team.open && !["pending","reviewing","accepted"].includes(team.application)) {
         const form = node("form");
+        const shared = team.application ? team.hrVisible : team.team !== "HR";
+        form.append(node("p", shared ? "HR and admins can review your answers and messages." : "Only admins can review your answers and messages.", "sub"));
         const submit = node("button","Submit application","primary");
         form.append(inputField("Why would you like to join " + team.team + "?","motivation","textarea"),
           inputField("Relevant experience (or none)","experience","textarea"),
@@ -742,9 +750,9 @@ function recruitment(container) {
 function render() {
   clearTimeout(deadlineTimer);
   const pages = { Overview: overview, Leaderboard: standings, "Log a job": manual, Tracker: tracker };
-  if (data.user.role === "admin") pages["Admin review"] = reviews;
+  if (data.staff) pages[data.user.role === "admin" ? "Admin review" : "Driver applications"] = reviews;
   if (data.recruitment) pages.Recruitment = recruitment;
-  if (data.user.role === "admin" && data.members) pages.Members = members;
+  if (data.staff && data.members) pages.Members = members;
   if (data.user.role === "admin") pages["Fleet jobs"] = fleetJobs;
   if (!pages[page]) page = "Overview";
   const nav = $("#nav"),

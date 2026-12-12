@@ -35,18 +35,19 @@ export async function dispatch({
   deliverConfirmations,
   passwordHash,
 }) {
-  async function openings(uid, admin) {
+  async function openings(uid) {
     const [settings, own, applicants] = await Promise.all([
       all("SELECT * FROM recruitment"),
       all(
-        "SELECT team,status,waiting,reason,motivation FROM applications WHERE uid=?",
+        "SELECT team,status,waiting,reason,motivation,hr_visible FROM applications WHERE uid=?",
         uid,
       ),
-      admin
-        ? all(`SELECT team,uid,name,motivation,experience,availability,a.status,a.reason,a.waiting
+      staff
+        ? all(`SELECT team,uid,name,motivation,experience,availability,a.status,a.reason,a.waiting,a.hr_visible
       FROM applications a JOIN users u ON u.id=a.uid
       WHERE (a.status IN ('pending','reviewing') OR (a.motivation IS NOT NULL AND a.status IN ('accepted','declined')))
-      AND u.status='approved' ORDER BY a.status NOT IN ('pending','reviewing'), name`)
+      AND u.status='approved' AND (?=1 OR (a.hr_visible=1 AND a.team IN ('CC','ET') AND a.uid!=?))
+      ORDER BY a.status NOT IN ('pending','reviewing'), name`, Number(admin), uid)
         : [],
     ]);
     return Object.entries(teams).map(([team, name]) => {
@@ -55,6 +56,8 @@ export async function dispatch({
       return {
         team,
         name,
+        canManage: managesTeam(team),
+        hrVisible: Boolean(entry?.hr_visible),
         closes: row?.closes ?? null,
         open: Boolean(row?.enabled && (!row.closes || row.closes > Date.now())),
         application: entry?.status,
@@ -157,11 +160,20 @@ export async function dispatch({
         hash(/^Bearer ([\w-]+)$/.exec(headers.authorization || "")?.[1] || ""),
       )
     : await get(
-        "SELECT u.*, s.expires AS sessionExpires FROM users u JOIN sessions s ON s.uid=u.id WHERE s.hash=? AND s.expires>? AND u.status='approved'",
+        `SELECT u.*, s.expires AS sessionExpires,
+          EXISTS(SELECT 1 FROM applications WHERE uid=u.id AND team='HR' AND status='accepted') AS hr
+          FROM users u JOIN sessions s ON s.uid=u.id WHERE s.hash=? AND s.expires>? AND u.status='approved'`,
         hash(cookie),
         Date.now(),
       );
   if (!user) fail(401, "Sign in required.");
+  const admin = user.role === "admin";
+  const staff = admin || Boolean(user.hr);
+  const managesTeam = team => admin || (staff && ["CC","ET"].includes(team));
+  async function canReview(team, id) {
+    return admin || (managesTeam(team) && id !== user.id && Number.isSafeInteger(id) &&
+      Boolean(await get("SELECT 1 FROM applications WHERE team=? AND uid=? AND hr_visible=1", team, id)));
+  }
   if (route === "POST /api/logout") {
     await run("DELETE FROM sessions WHERE hash=?", hash(cookie));
     setHeader(
@@ -222,8 +234,11 @@ export async function dispatch({
     return reply({ ok: true });
   }
   if (route === "POST /api/member") {
-    if (user.role !== "admin") fail(403, "Admin required.");
+    if (!staff || (!admin && (data.remove === true || data.id === user.id)))
+      fail(403, "Admin required.");
     if (!Number.isSafeInteger(data.id)) fail(400, "Invalid member.");
+    if (!admin && !(await get("SELECT 1 FROM users WHERE id=? AND role='driver'", data.id)))
+      fail(403, "Only driver ranks can be changed.");
     if (data.remove === true) {
       if (data.id === user.id) fail(400, "You cannot remove your own account.");
       if (
@@ -252,7 +267,7 @@ export async function dispatch({
     return reply({ ok: true });
   }
   if (route === "POST /api/recruitment") {
-    if (user.role !== "admin") fail(403, "Admin required.");
+    if (!managesTeam(data.team)) fail(403, "Recruitment access required.");
     const { team, open, closes } = data;
     if (
       typeof team !== "string" ||
@@ -277,7 +292,8 @@ export async function dispatch({
   }
   if (route === "POST /api/messages") {
     const { id, team } = data;
-    if (user.role !== "admin" && id !== user.id)
+    const reviewer = await canReview(team, id);
+    if (!reviewer && id !== user.id)
       fail(403, "Private conversation.");
     if (
       !Number.isSafeInteger(id) ||
@@ -290,7 +306,7 @@ export async function dispatch({
     )
       fail(404, "Application unavailable.");
     if (data.allowReplies !== undefined) {
-      if (user.role !== "admin") fail(403, "Admin required.");
+      if (!reviewer) fail(403, "Reviewer access required.");
       if (typeof data.allowReplies !== "boolean")
         fail(400, "Invalid reply permission.");
       const enabled = Number(data.allowReplies);
@@ -313,17 +329,17 @@ export async function dispatch({
           await run(
             `INSERT INTO recruitment_messages(team,applicant,sender,message,sent)
           SELECT team,uid,?,?,? FROM applications WHERE team=? AND uid=? AND status!='revoked'
-          AND (allow_replies=1 OR ?='admin')`,
+          AND (allow_replies=1 OR ?=1)`,
             user.id,
             field(data.message, 2000),
             Date.now(),
             team,
             id,
-            user.role,
+            Number(reviewer),
           )
         ).changes
       )
-        fail(403, "An admin must enable replies first.");
+        fail(403, "A reviewer must enable replies first.");
     }
     const messages = await all(
       `SELECT m.id,u.name,u.role,m.message,m.sent FROM recruitment_messages m
@@ -352,8 +368,8 @@ export async function dispatch({
     if (
       !(
         await run(
-          `INSERT INTO applications(team,uid,motivation,experience,availability)
-          SELECT team,?,?,?,? FROM recruitment WHERE team=? AND enabled=1 AND (closes IS NULL OR closes>?)
+          `INSERT INTO applications(team,uid,motivation,experience,availability,hr_visible)
+          SELECT team,?,?,?,?,team IN ('CC','ET') FROM recruitment WHERE team=? AND enabled=1 AND (closes IS NULL OR closes>?)
           ON CONFLICT(team,uid) DO UPDATE SET motivation=excluded.motivation,experience=excluded.experience,
           availability=excluded.availability,status='pending',reason=NULL,allow_replies=0 WHERE applications.status IN ('declined','revoked')`,
           user.id,
@@ -367,8 +383,9 @@ export async function dispatch({
     return reply({ ok: true });
   }
   if (route === "POST /api/team") {
-    if (user.role !== "admin") fail(403, "Admin required.");
     const { id, team, action } = data;
+    if (!admin && (!["review","accept","decline"].includes(action) || !(await canReview(team,id))))
+      fail(403, "Admin required.");
     if (
       !Number.isSafeInteger(id) ||
       typeof team !== "string" ||
@@ -431,7 +448,7 @@ export async function dispatch({
     return reply({ ok: true });
   }
   if (route === "POST /api/review") {
-    if (user.role !== "admin") fail(403, "Admin required.");
+    if (!admin && !(staff && data.kind === "user")) fail(403, "Admin required.");
     const table = { job: "jobs", user: "users" }[data.kind];
     if (
       !["jobs", "users"].includes(table) ||
@@ -479,8 +496,8 @@ export async function dispatch({
       "SELECT id,origin,destination,cargo,meters/1000.0 km,status,source FROM jobs WHERE uid=? AND source!='distance' AND status!='deleted' ORDER BY id DESC",
       user.id,
     );
-    const admin = user.role === "admin";
     return reply({
+      staff,
       sessionRemainingMs: Math.max(0, user.sessionExpires - Date.now()),
       user: { id: user.id, name: user.name, role: user.role },
       points,
@@ -488,14 +505,14 @@ export async function dispatch({
       assigned: Boolean(user.assigned_rank),
       nextRank:
         next && !user.assigned_rank ? { name: next[1], points: next[0] } : null,
-      members: admin
-        ? await all(`SELECT id,name,email,role,status,assigned_rank,
+      members: staff
+        ? await all(`SELECT id,name,CASE WHEN ?=1 THEN email END AS email,role,status,assigned_rank,
           (SELECT group_concat(team) FROM applications WHERE uid=users.id AND status='accepted') teams
-          FROM users WHERE status!='removed' ORDER BY name`)
+          FROM users WHERE status!='removed' ORDER BY name`, Number(admin))
         : [],
       mailConfigured: admin && Boolean(smtp),
       ranks: ranks.map(([, name]) => name),
-      recruitment: await openings(user.id, admin),
+      recruitment: await openings(user.id),
       jobs,
       leaderboard,
       weekStart: monday.toISOString().slice(0, 10),
@@ -504,8 +521,8 @@ export async function dispatch({
             "SELECT j.id,u.name,origin,destination,cargo,meters/1000.0 km,source,j.status FROM jobs j JOIN users u ON u.id=j.uid WHERE j.source!='distance' AND j.status!='deleted' ORDER BY j.id DESC",
           )
         : [],
-      pendingUsers: admin
-        ? await all("SELECT id,name,email,driver_application FROM users WHERE status='pending'")
+      pendingUsers: staff
+        ? await all("SELECT id,name,CASE WHEN ?=1 THEN email END AS email,driver_application FROM users WHERE status='pending' AND role='driver'", Number(admin))
         : [],
       pendingJobs: admin
         ? await all(
