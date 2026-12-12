@@ -4,7 +4,11 @@ A self-hosted TruckersMP fleet dashboard and Windows delivery tracker for ETS2 a
 
 ## Cloudflare deployment
 
-The live Worker uses D1 and serves its own dashboard and tracker downloads. It runs independently of the local server. Run `npm ci`, `npx wrangler login`, then `npm test`. For updates, apply pending migrations with `npx wrangler d1 migrations apply DB --remote` before `npx wrangler deploy`. Git pushes alone do not deploy. The configured database already contains the cloud admin. Local data and password file changes do not sync.
+The live Worker uses D1 and serves its own dashboard and tracker downloads. It runs independently of the local server. Local data and password file changes do not sync.
+
+In the existing Worker's Settings → Build, connect GitHub to the repository root, select production branch `main`, and enable automatic deployments. Use `npm test` as the build command and `npm run deploy` as the production deploy command. The build token needs Workers Scripts and D1 edit access. Disable non-production branch builds to keep previews away from the production database. After linking, check the deployed commit in Builds.
+
+For manual deployment, run `npm ci`, `npx wrangler login`, `npm test`, then `npm run deploy`. Deployment applies outstanding D1 migrations before publishing the Worker. Keep migrations compatible with the previous release and never edit an applied migration.
 
 For optional cloud registration receipts, set `npx wrangler secret put RESEND_API_KEY` and `npx wrangler secret put MAIL_FROM` with a verified Resend sender. Pending receipts retry every ten minutes. Local SMTP settings only affect the local server.
 
