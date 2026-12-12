@@ -13,6 +13,7 @@ test("membership, manual review, telemetry retries and promotions", async (t) =>
   const child = spawn(process.execPath, ["server.js"], {
     env: {
       ...process.env,
+      SMTP_HOST: "",
       VTC_ADMIN_PASSWORD: password,
       VTC_DATA: dir,
       PORT: "0",
@@ -131,14 +132,27 @@ test("membership, manual review, telemetry retries and promotions", async (t) =>
   const opening = {team:"HR",open:true,closes:Date.now()+60000};
   assert.equal((await api("recruitment",opening,driver)).status,403);
   assert.equal((await api("recruitment",opening,admin)).status,200);
-  assert.equal((await api("apply",{team:"CC"},driver)).status,409);
-  assert.equal((await api("apply",{team:"HR"},driver)).status,200);
+  const application = {team:"HR",motivation:"Training",experience:"None",availability:"Weekends UTC"};
+  assert.equal((await api("apply",{...application,team:"CC"},driver)).status,409);
+  assert.equal((await api("apply",{team:"HR"},driver)).status,400);
+  assert.equal((await api("apply",application,driver)).status,200);
   assert.equal((await dashboard(admin)).recruitment[0].applicants[0].name,"Hauler");
   const db = new DatabaseSync(path.join(dir,"dispatch.sqlite"));
+  assert.equal(db.prepare("SELECT count(*) AS n FROM registration_mail").get().n,1);
   db.exec("UPDATE recruitment SET closes=1");
   db.close();
   assert.equal((await dashboard(driver)).recruitment[0].open,false);
-  assert.equal((await api("apply",{team:"HR"},admin)).status,409);
+  assert.equal((await api("apply",application,admin)).status,409);
+  const decision = {team:"HR",id:pending.id,action:"accept"};
+  await api("recruitment",{team:"ET",open:true,closes:null},admin);
+  await api("apply",{...application,team:"ET"},driver);
+  assert.equal((await api("team",{...decision,team:"ET",action:"decline"},admin)).status,200);
+  assert.equal((await dashboard(driver)).recruitment[2].application,"declined");
+  assert.equal((await api("team",decision,driver)).status,403);
+  assert.equal((await api("team",decision,admin)).status,200);
+  assert.equal((await dashboard(driver)).recruitment[0].application,"accepted");
+  assert.equal((await api("team",{...decision,team:"CC",action:"assign"},admin)).status,200);
+  assert.equal((await dashboard(driver)).recruitment[1].application,"accepted");
   const remove = {id:pending.id,remove:true};
   assert.equal((await api("member",remove,driver)).status,403);
   assert.equal((await api("member",remove,admin)).status,200);

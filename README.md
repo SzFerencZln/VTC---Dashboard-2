@@ -4,7 +4,13 @@ A self-hosted TruckersMP fleet dashboard and Windows delivery tracker for ETS2 a
 
 ## Start the dashboard
 
-Install Node.js 24 or later and run `npm start` in this directory. Open **http://127.0.0.1:47821**. Use this same URL when pairing a tracker on the server PC. There are no npm dependencies.
+Install Node.js 24 or later, run `npm ci`, then run `npm start` in this directory. Open **http://127.0.0.1:47821**. Use this same URL when pairing a tracker on the server PC.
+
+## Registration emails
+
+Copy [.env.example](.env.example) to `.env` in the project folder. Enter your mail provider's SMTP settings privately and restart the server. Use port 465 for implicit TLS or 587 for STARTTLS. The sender defaults to SMTP_USER. Set SMTP_FROM if your provider requires a different verified sender.
+
+The receipt confirms submission. Admin approval is still required. Without SMTP, registration continues and receipts remain queued while registrations are pending. Failed sends retry every minute. A receipt does not verify mailbox ownership.
 
 Sign in as **admin** with the generated password in **data/admin-password.txt**. Alternatively, set **VTC_ADMIN_PASSWORD** (12+ characters) before starting with a new database. The admin is created server-side; the first public registration never becomes an admin. Keep the data directory private and outside any web server's static root.
 

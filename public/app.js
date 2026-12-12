@@ -96,14 +96,14 @@ $("#auth-form").onsubmit = (event) => {
   const form = event.target;
   const registering = mode === "register";
   perform($("#auth-submit"), async () => {
-    await request(mode, Object.fromEntries(new FormData(form)));
+    const result = await request(mode, Object.fromEntries(new FormData(form)));
     form.elements.password.value = "";
     if (registering) {
       form.elements.name.value = form.elements.email.value;
       form.elements.email.value = "";
       selectMode("login");
       notice(
-        "Registration submitted. You can sign in once an administrator approves you.",
+        "Registration submitted. " + (result.mailConfigured ? "Confirmation email queued. " : "Email delivery is unavailable. ") + "An admin must approve your account before sign-in.",
       );
     } else await refresh();
   });
@@ -417,6 +417,7 @@ function fleetJobs(container) {
 }
 function members(container) {
   const box = panel("Members");
+  if (!data.mailConfigured) box.append(node("p", "Registration emails are paused. Configure SMTP on the server to send them."));
   for (const member of data.members) {
     const row = node("div", undefined, "row member");
     const info = node("div");
@@ -425,6 +426,18 @@ function members(container) {
       node("p", [member.role, member.status, driver?.rank].filter(Boolean).join(" · "), "sub"));
     row.append(info);
     if (driver) {
+      const roles = node("div", undefined, "actions");
+      for (const {team,name} of data.recruitment) {
+        const assigned = member.teams?.split(",").includes(team);
+        const control = button((assigned ? "Remove " : "Assign ") + team, async () => {
+          await request("team", {id:member.id,team,action:assigned ? "revoke" : "assign"});
+          await refresh();
+          notice(name + " role updated for " + member.name + ".");
+        });
+        control.title = name;
+        roles.append(control);
+      }
+      info.append(roles);
       const select = node("select");
       select.setAttribute("aria-label", "Rank for " + member.name);
       select.add(new Option("Automatic (points)", ""));
@@ -473,13 +486,47 @@ function recruitment(container) {
       }
       until.append(date);
       settings.push({team, checkbox, date});
-      box.append(label, until, node("p", "Applicants: " + (team.applicants.map(a => a.name).join(", ") || "None")));
-    } else if (team.applied) box.append(node("p", "Application submitted"));
-    else if (team.open) box.append(button("Apply", async () => {
-      await request("apply", {team:team.team});
-      await refresh();
-      notice("Application submitted to " + team.name + ".");
-    }, "primary"));
+      box.append(label, until, node("h3", "Pending applications (" + team.applicants.length + ")"));
+      for (const person of team.applicants) {
+        const details = node("details");
+        details.append(node("summary",person.name),
+          node("p","Motivation: " + (person.motivation || "Earlier application without form answers")),
+          node("p","Experience: " + (person.experience || "—")),
+          node("p","Availability: " + (person.availability || "—")));
+        const actions = node("div",undefined,"actions");
+        for (const decision of ["Accept","Decline"]) {
+          actions.append(button(decision,async () => {
+            await request("team",{id:person.uid,team:team.team,action:decision.toLowerCase()});
+            await refresh();
+            notice("Decision saved for " + person.name + ".");
+          }));
+        }
+        details.append(actions);
+        box.append(details);
+      }
+    } else {
+      if (team.application) box.append(node("p", {
+        accepted:"You’re on this team.", pending:"Application awaiting review.",
+        declined:"Application declined.", revoked:"Role removed."
+      }[team.application]));
+      if (team.open && !["pending","accepted"].includes(team.application)) {
+        const form = node("form");
+        const submit = node("button","Submit application","primary");
+        form.append(inputField("Why would you like to join " + team.team + "?","motivation","textarea"),
+          inputField("Relevant experience (or none)","experience","textarea"),
+          inputField("Availability and time zone","availability","textarea"),submit);
+        for (const field of form.querySelectorAll("textarea")) field.maxLength = 1000;
+        form.onsubmit = event => {
+          event.preventDefault();
+          perform(submit,async () => {
+            await request("apply",{team:team.team,...Object.fromEntries(new FormData(form))});
+            await refresh();
+            notice("Application submitted to " + team.name + ".");
+          });
+        };
+        box.append(form);
+      }
+    }
     grid.append(box);
   }
   container.append(grid);

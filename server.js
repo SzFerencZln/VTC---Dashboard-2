@@ -1,4 +1,7 @@
 import http from "node:http";
+import nodemailer from "nodemailer";
+import { existsSync } from "node:fs";
+if (existsSync(".env")) process.loadEnvFile();
 import {
   randomBytes,
   createHash,
@@ -69,14 +72,59 @@ WHEN NEW.status='removed' BEGIN
   DELETE FROM applications WHERE uid=NEW.id;
   UPDATE jobs SET status='deleted' WHERE uid=NEW.id AND status='pending';
 END;`);
+const applicationColumns = all("PRAGMA table_info(applications)");
+for (const column of ["motivation", "experience", "availability", "status"]) {
+  if (!applicationColumns.some(item => item.name === column)) {
+    const defaults = column === "status" ? " DEFAULT 'pending'" : "";
+    db.exec("ALTER TABLE applications ADD COLUMN " + column + " TEXT" + defaults);
+  }
+}
+db.exec(`CREATE TABLE IF NOT EXISTS registration_mail(uid INTEGER PRIMARY KEY);
+  CREATE TRIGGER IF NOT EXISTS queue_confirmation AFTER INSERT ON users
+  WHEN NEW.email IS NOT NULL AND NEW.status='pending' BEGIN
+    INSERT INTO registration_mail VALUES(NEW.id);
+  END;`);
+const smtp = process.env.SMTP_HOST && process.env.SMTP_USER && process.env.SMTP_PASSWORD
+  ? nodemailer.createTransport({
+      host: process.env.SMTP_HOST,
+      port: Number(process.env.SMTP_PORT || 465),
+      secure: Number(process.env.SMTP_PORT || 465) === 465,
+      requireTLS: true,
+      auth: {user: process.env.SMTP_USER, pass: process.env.SMTP_PASSWORD},
+    }) : null;
+let sending = false;
+async function deliverConfirmations() {
+  if (!smtp || sending) return;
+  sending = true;
+  try {
+    run("DELETE FROM registration_mail WHERE uid IN (SELECT id FROM users WHERE status!='pending')");
+    for (const {uid,email} of all("SELECT uid,email FROM registration_mail JOIN users ON users.id=uid WHERE status='pending'")) {
+      try {
+        await smtp.sendMail({
+          from: process.env.SMTP_FROM || process.env.SMTP_USER, to: email,
+          subject: "NorrFood Express registration received",
+          text: "We received your NorrFood Express driver registration. An administrator will review it before you can sign in. If you did not register, you can ignore this message.",
+        });
+        run("DELETE FROM registration_mail WHERE uid=?",uid);
+      } catch (error) {
+        console.error("Registration email failed. SMTP code:", error.code);
+      }
+    }
+  } finally { sending = false; }
+}
+if (smtp) {
+  setInterval(deliverConfirmations, 60000).unref();
+  void deliverConfirmations();
+}
 function openings(uid, admin) {
   return Object.entries(teams).map(([team,name]) => {
     const row = get("SELECT * FROM recruitment WHERE team=?",team);
     return {
       team, name, closes: row?.closes ?? null,
       open: Boolean(row?.enabled && (!row.closes || row.closes > Date.now())),
-      applied: Boolean(get("SELECT 1 FROM applications WHERE team=? AND uid=?",team,uid)),
-      applicants: admin ? all("SELECT name FROM applications JOIN users ON users.id=applications.uid WHERE team=? ORDER BY name",team) : []
+      application: get("SELECT status FROM applications WHERE team=? AND uid=?",team,uid)?.status,
+      applicants: admin ? all(`SELECT uid,name,motivation,experience,availability FROM applications a JOIN users u ON u.id=a.uid
+        WHERE team=? AND a.status='pending' AND u.status='approved' ORDER BY name`,team) : []
     };
   });
 }
@@ -175,7 +223,8 @@ const server = http.createServer(async (req, res) => {
           email,
           passwordHash(password),
         );
-        return reply({ status: "pending" }, 201);
+        void deliverConfirmations();
+        return reply({ status: "pending", mailConfigured: Boolean(smtp) }, 201);
       }
       const login = field(data.email ?? data.name, 254);
       const u = get("SELECT * FROM users WHERE email=? OR (email IS NULL AND name=?)", login, login);
@@ -289,9 +338,29 @@ const server = http.createServer(async (req, res) => {
     }
     if (route === "POST /api/apply") {
       const team = field(data.team,2);
-      if (!run(`INSERT OR IGNORE INTO applications(team,uid)
-          SELECT team,? FROM recruitment WHERE team=? AND enabled=1 AND (closes IS NULL OR closes>?)`,
-          user.id,team,Date.now()).changes) fail(409,"Recruitment closed or already applied.");
+      const answers = [data.motivation,data.experience,data.availability].map(value => field(value,1000));
+      if (!run(`INSERT INTO applications(team,uid,motivation,experience,availability)
+          SELECT team,?,?,?,? FROM recruitment WHERE team=? AND enabled=1 AND (closes IS NULL OR closes>?)
+          ON CONFLICT(team,uid) DO UPDATE SET motivation=excluded.motivation,experience=excluded.experience,
+          availability=excluded.availability,status='pending' WHERE applications.status IN ('declined','revoked')`,
+          user.id,...answers,team,Date.now()).changes) fail(409,"Recruitment closed or already applied.");
+      return reply({ok:true});
+    }
+    if (route === "POST /api/team") {
+      if (user.role !== "admin") fail(403,"Admin required.");
+      const {id,team,action} = data;
+      if (!Number.isSafeInteger(id) || typeof team !== "string" || !Object.hasOwn(teams,team) ||
+          !get("SELECT id FROM users WHERE id=? AND status='approved'",id)) fail(400,"Invalid member or team.");
+      if (action === "assign") {
+        run(`INSERT INTO applications(team,uid,status) VALUES(?,?,'accepted')
+          ON CONFLICT(team,uid) DO UPDATE SET status='accepted'`,team,id);
+      } else {
+        if (!["accept","decline","revoke"].includes(action)) fail(400,"Invalid decision.");
+        const status = {accept:"accepted",decline:"declined",revoke:"revoked"}[action];
+        if (!run("UPDATE applications SET status=? WHERE team=? AND uid=? AND status=?",
+          status,team,id,action === "revoke" ? "accepted" : "pending").changes)
+          fail(409,"Application or role changed. Refresh and try again.");
+      }
       return reply({ok:true});
     }
     if (route === "POST /api/delete-job") {
@@ -350,7 +419,10 @@ const server = http.createServer(async (req, res) => {
         rank: user.assigned_rank ?? rank(points),
         assigned: Boolean(user.assigned_rank),
         nextRank: next && !user.assigned_rank ? { name: next[1], points: next[0] } : null,
-        members: admin ? all("SELECT id,name,email,role,status,assigned_rank FROM users WHERE status!='removed' ORDER BY name") : [],
+        members: admin ? all(`SELECT id,name,email,role,status,assigned_rank,
+          (SELECT group_concat(team) FROM applications WHERE uid=users.id AND status='accepted') teams
+          FROM users WHERE status!='removed' ORDER BY name`) : [],
+        mailConfigured: admin && Boolean(smtp),
         ranks: ranks.map(([,name]) => name),
         recruitment: openings(user.id,admin),
         jobs,
