@@ -1,6 +1,6 @@
 # Refreshing the fleet road map
 
-The browser reads one compressed road layer at a time. Both markers and roads use game X and Z directly, including the UK. Orange marks multi-lane sections and grey marks smaller roads. These are drawn centre lines, with curves sampled from road nodes and connections from prefab map points. Hidden and secret roads are omitted. No game textures or models are served.
+The browser reads one compressed road layer at a time. Both markers and roads use game X and Z directly, including the UK. All visible roads use the explored yellow style regardless of individual discovery progress. Multi-lane sections use a wider stroke. These are drawn centre lines, with curves sampled from road nodes and connections from prefab map points. Hidden and secret roads are omitted. No game textures or models are served.
 
 The current data comes from ETS2 1.62.3.3 and ATS 1.62.2.2. The ATS layer covers California, Nevada and Arizona. The build-map.js guard filter matches the installed map sets. Check that filter against the installed expansions before rebuilding. TruckersMP modifications, other game revisions and modded maps may differ.
 

@@ -80,7 +80,7 @@ function roadLayer() {
       paint.lineCap=paint.lineJoin="round";
       for (const layer of [0,1]) {
         paint.lineWidth=(layer?Math.min(11,1.1+scale*12):Math.min(8,.72+scale*9))/scale;
-        paint.strokeStyle=layer?"#ffb355":"#a4a9b0";
+        paint.strokeStyle="#ffcc33";
         for (const tile of tiles) paint.stroke(tile.paths[layer]);
       }
     }
@@ -145,7 +145,7 @@ function liveMap(container) {
       atlas=result;
       if (!follow) fit();
       mapState.hidden=true;
-      source.textContent=simulator+" "+atlas.version+" / Game coordinates / Orange highways and grey roads. "+(simulator==="ATS"?"California, Nevada and Arizona. ":"")+" Modded maps and other versions may differ. Includes single-player.";
+      source.textContent=simulator+" "+atlas.version+" / Game coordinates / All roads shown as explored. "+(simulator==="ATS"?"California, Nevada and Arizona. ":"")+" Modded maps and other versions may differ. Includes single-player.";
       draw();
     } catch {
       if (loading!==simulator) return;
