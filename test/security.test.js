@@ -298,6 +298,9 @@ test("Only approved members see profiles and only the owner can edit",async t=>{
   run("INSERT INTO users(name,password,role,status) SELECT 'Driver',password,'driver','pending' FROM users WHERE id=1");
   assert.equal((await api("profile",view)).status,401);
   assert.equal((await api("profile",view,admin)).status,404);
+  assert.equal((await api("avatars",{ids:[2]})).status,401);
+  assert.equal((await api("avatars",{ids:Array(26).fill(2)},admin)).status,400);
+  assert.deepEqual((await api("avatars",{ids:[2]},admin)).body,[]);
   assert.equal((await api("review",{kind:"user",id:2,status:"approved"},admin)).status,200);
   const member=(await api("login",{name:"Driver",password})).session;
   const save={action:"save",id:2,bio:" Hello ",avatar:"",truckersmp:"https://truckersmp.com/user/123/?x"};
@@ -308,6 +311,9 @@ test("Only approved members see profiles and only the owner can edit",async t=>{
   run("INSERT INTO jobs(uid,source,status,meters) VALUES(2,'tracker','approved',1200000),(2,'manual','pending',2000000),(2,'distance','approved',3000000)");
   const {since,...profile}=(await api("profile",view,admin)).body;
   assert.ok(since>0);
+  run("UPDATE driver_profiles SET avatar='test-photo' WHERE uid=2");
+  const pictures=(await api("avatars",{ids:[1,2]},admin)).body;
+  assert.deepEqual(pictures.map(row=>({...row})),[{uid:2,avatar:"test-photo"}]);
   assert.deepEqual(profile,{name:"Driver",bio:"Hello",avatar:"",truckersmp:"https://truckersmp.com/user/123",exact_date:1,teams:null,longest:1200000});
   assert.equal((await api("privacy",{action:"erase",password,confirmation:"DELETE"},member)).status,200);
   assert.ok(!get("SELECT uid FROM driver_profiles WHERE uid=2"));

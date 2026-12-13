@@ -6,6 +6,8 @@ for (const name of [
   "index.html",
   "legal.html",
   "style.css",
+  "dashboard.css",
+  "dashboard.js",
   "app.js",
   "convoys.js",
   "profiles.js",

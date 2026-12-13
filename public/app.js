@@ -31,6 +31,7 @@ function setupCookieNotice() {
   };
 }
 setupCookieNotice();
+setupPortal();
 const number = (value) =>
   Number(value).toLocaleString(undefined, { maximumFractionDigits: 3 });
 let data,
@@ -49,7 +50,16 @@ function button(label, handler, cls) {
   return item;
 }
 function notice(message = "") {
-  $("#notice").textContent = message;
+  const area=$("#notice");
+  area.textContent=message;
+  if (message) {
+    const dismiss=node("button");
+    dismiss.type="button";
+    dismiss.setAttribute("aria-label","Dismiss message");
+    dismiss.append(icon("close"));
+    dismiss.onclick=()=>notice();
+    area.append(dismiss);
+  }
 }
 async function perform(control, action) {
   control.disabled = true;
@@ -146,6 +156,7 @@ function checkExpiry() {
 document.addEventListener("visibilitychange", checkExpiry);
 window.addEventListener("pageshow", checkExpiry);
 function showAuth() {
+  resetPortal();
   selectedDriver = null;
   requestedConvoy = null;
   fleetPage = 1;
@@ -271,6 +282,7 @@ async function refresh() {
       showAuth();
     }),
   );
+  styleAccount();
   updateInboxCount(data.unread);
   render();
 }
@@ -315,28 +327,6 @@ function history(list) {
   return box;
 }
 function overview(container) {
-  const stats = node("div", undefined, "stats");
-  stats.append(
-    metric(
-      "Driver points",
-      number(data.points),
-      number((data.leaderboard.find(driver => driver.id === data.user.id)?.extraMeters || 0) / 1000) + " km outside completed jobs",
-    ),
-    metric(
-      "Current rank",
-      data.rank,
-      data.nextRank
-        ? number(data.nextRank.points - data.points) +
-            " points to " +
-            data.nextRank.name
-        : data.assigned ? "Assigned by staff" : "Highest rank achieved",
-    ),
-    metric(
-      "Approved jobs",
-      number(data.jobs.filter((job) => job.status === "approved").length),
-      "Tracked and reviewed deliveries",
-    ),
-  );
   const columns = node("div", undefined, "columns"),
     fleet = panel("Recent VTC jobs","recent-jobs");
   const recent = data.recentJobs || [];
@@ -344,7 +334,7 @@ function overview(container) {
   for (const job of recent) {
     const row = node("div",undefined,"row");
     const heading = node("div",undefined,"recent-heading");
-    heading.append(profileLink(job.uid,job.name),node("strong",number(job.km)+" km"));
+    heading.append(driverLink(job.uid,job.name),node("strong",number(job.km)+" km"));
     const logged = job.logged_at ? new Date(job.logged_at*1000).toLocaleString(undefined,{
       month:"short",day:"numeric",hour:"2-digit",minute:"2-digit"
     }) : "";
@@ -353,7 +343,7 @@ function overview(container) {
     fleet.append(row);
   }
   columns.append(history(data.jobs), fleet);
-  container.append(stats, columns);
+  container.append(overviewMetrics(),performancePanels(),columns);
 }
 function pageControls(current,pages,go) {
   const controls = node("div",undefined,"fleet-pager");
@@ -422,7 +412,7 @@ function standings(container) {
       free:km(d.free)+(d.free+d.delivered ? " · "+number(Math.round(100*d.free/(d.free+d.delivered)))+"% of driving distance" : "")
     };
     const score = {points:number(d.points)+" pts",jobs:number(d.jobs)+(d.jobs===1?" job":" jobs"),free:number(d.freePoints)+" pts"};
-    info.append(profileLink(d.id,position+". "+d.name),node("p",details[boardMetric],"sub"));
+    info.append(driverLink(d.id,d.name,position),node("p",details[boardMetric],"sub"));
     row.append(info,node("strong",score[boardMetric]));
     return row;
   });
@@ -681,7 +671,8 @@ function fleetJobs(container) {
         const route = job.origin + " → " + job.destination;
         info.append(node("strong",job.name+" · "+route),
           node("p",[job.cargo,number(job.km)+" km",job.source,job.status,"#"+job.id].join(" · "),"sub"));
-        row.append(info,button("Delete job",async()=>{
+        row.classList.add("fleet-job-row");
+        row.append(miniAvatar(job.uid,job.name),info,button("Delete job",async()=>{
           if (!confirm("Delete job #"+job.id+" for "+job.name+" ("+route+")? Any points from this job will be removed.")) return;
           await request("delete-job",{id:job.id});
           await refresh();
@@ -1373,9 +1364,15 @@ function inboxPanel(container) {
       hint.textContent="";
       newest=items[0]?.id;
       list.replaceChildren();
-      if (!items.length) list.append(node("p","No notifications yet. Updates from your fleet will appear here."));
+      if (!items.length) {
+        const empty=node("div",undefined,"inbox-empty");
+        empty.append(icon("Notifications"),node("h3","No notifications yet"),node("p","Job decisions, recruitment messages and convoy updates will appear here.","sub"));
+        list.append(empty);
+      }
     }
-    controls.replaceChildren(button("Refresh inbox",()=>load()));
+    const reload=button("Refresh inbox",()=>load());
+    reload.prepend(icon("Refresh"));
+    controls.replaceChildren(reload);
     if (newest && unread) controls.append(button("Mark all as read",async()=>{
       await request("notifications",{action:"readAll",id:newest});
       if (box.isConnected) await load();
@@ -1399,7 +1396,9 @@ function inboxPanel(container) {
         if (!result.unread) controls.children[1]?.remove();
       }
       const read=button("Mark as read",mark);
-      row.append(summary,button("Open",async()=>{
+      const markIcon=node("span",undefined,"inbox-icon");
+      markIcon.append(icon(item.destination));
+      row.append(markIcon,summary,button("Open",async()=>{
         await mark();
         if (!row.isConnected) return;
         page=item.destination;
@@ -1431,7 +1430,7 @@ function render() {
   const notifications=page==="Notifications";
   $("#inbox").setAttribute("aria-current",notifications ? "page":"false");
   if (!settings && !notifications && !pages[page]) page = "Overview";
-  $("#dashboard h1").textContent = page==="Live Map" ? "Live fleet map" : notifications ? "Fleet inbox" : settings ? "Settings" : page==="Drivers" ? "Driver profiles" : "Dispatch board.";
+  $("#dashboard h1").textContent = page==="Live Map" ? "Live fleet map" : page;
   $("#settings").setAttribute("aria-current", settings ? "page" : "false");
   restoreResetForm();
   const nav = $("#nav"),
@@ -1442,11 +1441,12 @@ function render() {
     const link = button(name, () => {
       page = name;
       render();
-      $("#nav [aria-current=page]").focus();
+      $("#dashboard h1").focus();
     });
     if (name === page) link.setAttribute("aria-current", "page");
-    nav.append(link);
+    addNavigation(nav,link,name);
   }
+  updatePortal();
   if (settings) securityPanel(container);
   else if (notifications) inboxPanel(container);
   else pages[page](container);

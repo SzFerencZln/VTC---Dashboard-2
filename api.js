@@ -199,6 +199,13 @@ export async function dispatch({
     } else if (action!=="count") fail(400,"Invalid action.");
     return reply({unread:await unreadCount()});
   }
+  if (route==="POST /api/avatars") {
+    const {ids}=data;
+    if (!Array.isArray(ids) || !ids.length || ids.length>25 || !ids.every(Number.isSafeInteger))
+      fail(400,"Invalid driver list.");
+    return reply(await all(`SELECT uid,avatar FROM driver_profiles p JOIN users u ON u.id=p.uid
+      WHERE u.status='approved' AND p.avatar!='' AND uid IN (${ids.map(()=>"?").join(",")})`,...ids));
+  }
   if (route === "POST /api/profile") {
     const {id,action} = data;
     if (!Number.isSafeInteger(id)) fail(400,"Choose a driver.");
@@ -547,7 +554,7 @@ export async function dispatch({
     const {total} = await get("SELECT count(*) AS total "+source);
     const pages = Math.max(1,Math.ceil(total/size));
     const current = Math.min(page,pages);
-    const jobs = await all(`SELECT j.id,u.name,origin,destination,cargo,meters/1000.0 km,source,j.status
+    const jobs = await all(`SELECT j.id,j.uid,u.name,origin,destination,cargo,meters/1000.0 km,source,j.status
       ${source} ORDER BY j.id DESC LIMIT ? OFFSET ?`,size,(current-1)*size);
     return reply({jobs,total,pages,page:current,size});
   }
@@ -578,6 +585,12 @@ export async function dispatch({
     });
     const { points } = leaderboard.find((row) => row.id === user.id);
     const next = ranks.find(([threshold]) => threshold > points);
+    const today=Math.floor(Date.now()/86400000);
+    const daily=await all(`SELECT CAST(logged_at/86400 AS INTEGER) AS day,
+      SUM(CASE WHEN source='distance' THEN meters ELSE 0 END) AS free,
+      SUM(CASE WHEN source!='distance' THEN meters ELSE 0 END) AS delivery
+      FROM jobs WHERE uid=? AND status='approved' AND logged_at>=? AND logged_at<?
+      GROUP BY 1 ORDER BY 1`,user.id,(today-29)*86400,(today+1)*86400);
     const jobs = await all(
       "SELECT id,origin,destination,cargo,meters/1000.0 km,status,source FROM jobs WHERE uid=? AND source!='distance' AND status!='deleted' ORDER BY id DESC",
       user.id,
@@ -586,6 +599,7 @@ export async function dispatch({
       staff,
       mapSettings:preferences(await get("SELECT map_key,map_speed,map_cargo FROM driver_profiles WHERE uid=?",user.id)),
       unread:await unreadCount(),
+      today,daily,rankStart:ranks.findLast(([threshold])=>threshold<=points)[0],
       sessionRemainingMs: Math.max(0, user.sessionExpires - Date.now()),
       user: { id: user.id, name: user.name, role: user.role },
       points,

@@ -113,6 +113,8 @@ test("membership, manual review, telemetry retries and promotions", async (t) =>
   assert.equal(promoted.recentJobs[0].name,"Hauler");
   assert.equal(promoted.recentJobs[0].evidence,undefined);
   assert.equal(promoted.points, 1000);
+  assert.equal(promoted.rankStart,1000);
+  assert.deepEqual(promoted.daily,[{day:promoted.today,delivery:1000000,free:0}]);
   assert.equal(promoted.rank, "Driver");
   const entry = promoted.leaderboard.find(d => d.name === "Hauler");
   assert.equal(entry.weeklyJobs, 1);

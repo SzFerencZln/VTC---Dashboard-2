@@ -31,6 +31,7 @@ function driverDirectory(container) {
     for (const driver of drivers) {
       if (!driver.name.toLowerCase().includes(query)) continue;
       const option = button(driver.name,()=>open(driver.id));
+      option.prepend(miniAvatar(driver.id,driver.name));
       option.setAttribute("aria-pressed",String(driver.id===selectedDriver));
       list.append(option);
     }
@@ -173,7 +174,12 @@ function driverDirectory(container) {
       save.disabled=true;
       try {
         const updated=await request("profile",{action:"save",id,avatar,bio:form.elements.bio.value,truckersmp:form.elements.truckersmp.value});
-        if (form.isConnected) show(updated);
+        if (form.isConnected) {
+          show(updated);
+          for (const avatar of document.querySelectorAll('.mini-avatar[data-driver="'+id+'"]')) {
+            avatar.replaceWith(miniAvatar(id,updated.name));
+          }
+        }
       } catch(error) { message.textContent=error.message; }
       finally {save.disabled=false;}
     };

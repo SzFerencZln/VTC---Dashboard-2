@@ -3,20 +3,28 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width,initial-scale=1" />
-    <meta name="theme-color" content="#191512" />
+    <meta name="theme-color" content="#101114" />
     <title>NorrFood Express | VTC Dashboard</title>
     <meta name="description" content="Sign in to NorrFood Express to track your drives, log deliveries, check the leaderboard and apply for team roles." />
     <link rel="stylesheet" href="/style.css" />
     <script defer src="/convoys.js"></script>
     <script defer src="/profiles.js"></script>
     <script defer src="/map.js"></script>
+    <link rel="stylesheet" href="/dashboard.css" />
+    <script defer src="/dashboard.js"></script>
     <script defer src="/app.js"></script>
   </head>
-  <body>
-    <header>
+  <body class="portal">
+    <header id="masthead">
+      <button id="menu-trigger" aria-controls="nav" aria-label="Toggle navigation"></button>
       <div class="brand">
-        <i aria-hidden="true"></i>NorrFood Express<span>/ VTC</span>
+        <svg viewBox="0 0 52 42" aria-hidden="true" fill="currentColor">
+          <path d="M7 3h28l-5 24H16l-2 4H1l2-7h10l1-4H5l1-5h11l1-4H5zM38 9h7l6 11-2 11h-5a7 7 0 0 0-13 0h-1zm2 5-1 6h8l-3-6z"/>
+          <circle cx="20" cy="33" r="5"/><circle cx="37.5" cy="33" r="5"/>
+        </svg>
+        <div>NorrFood <span>Express</span></div>
       </div>
+      <div id="breadcrumb">Driver portal <span aria-hidden="true">/</span> <strong></strong></div>
       <div id="account"></div>
     </header>
     <main>
@@ -31,10 +39,10 @@
       <section id="auth" class="auth">
         <div class="cover">
           <div class="cover-title">
-            <span class="overline">Norrfood Express</span>
+            <span class="overline">NorrFood Express</span>
             <h1>
               Driver<br />
-              dashboard.
+              dashboard<span>.</span>
             </h1>
           </div>
           <small>Euro Truck Simulator 2 · SCS Software</small>
@@ -98,14 +106,20 @@
         </div>
       </section>
       <section id="dashboard" hidden>
+        <aside id="rail">
+          <nav aria-label="Dashboard sections" id="nav"></nav>
+          <div id="rail-user"></div>
+        </aside>
+        <dialog id="mobile-nav" aria-label="Dashboard navigation">
+          <div><strong>Navigation</strong><button id="close-nav" aria-label="Close navigation"></button></div>
+        </dialog>
         <div class="titlebar">
-          <div>
-            <span class="overline">DRIVER OPERATIONS</span>
-            <h1 tabindex="-1">Dispatch board.</h1>
+          <h1 tabindex="-1">Overview</h1>
+          <div class="actions">
+            <button id="refresh">Refresh</button>
+            <button id="quick-job" class="primary">Log a job</button>
           </div>
-          <button id="refresh">Refresh</button>
         </div>
-        <nav aria-label="Dashboard sections" id="nav"></nav>
         <div id="content"></div>
       </section>
       <p id="notice" role="status" aria-live="polite"></p>
