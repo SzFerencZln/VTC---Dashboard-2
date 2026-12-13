@@ -11,7 +11,7 @@ using System.Threading.Tasks;
 using System.Web.Script.Serialization;
 using System.Windows.Forms;
 
-[assembly:System.Reflection.AssemblyVersion("9.0.0.0")]
+[assembly:System.Reflection.AssemblyVersion("9.0.1.0")]
 class Desktop : Form {
     const string DashboardUrl="https://norrfood-express.com/";
     static readonly Version Version=typeof(Desktop).Assembly.GetName().Version;

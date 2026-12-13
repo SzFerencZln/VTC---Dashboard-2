@@ -90,8 +90,14 @@ $watch = Join-Path $profileDir 'Watch.ps1'
 Copy-Item "$PSScriptRoot/NorrFoodTracker.exe" -Destination $desktopExe -Force
 # Only replace the legacy watcher belonging to this installation.
 Get-CimInstance Win32_Process -Filter "Name='powershell.exe'" | Where-Object {
-    $_.CommandLine -and $_.CommandLine.EndsWith("-File `"$watch`"",[StringComparison]::OrdinalIgnoreCase)
-} | ForEach-Object { Stop-Process -Id $_.ProcessId -ErrorAction SilentlyContinue }
+    $_.CommandLine -and $_.CommandLine.TrimEnd().EndsWith("-File `"$watch`"",[StringComparison]::OrdinalIgnoreCase)
+} | ForEach-Object {
+    $legacy = Get-Process -Id $_.ProcessId -ErrorAction SilentlyContinue
+    if ($legacy) {
+        Stop-Process -InputObject $legacy -ErrorAction Stop
+        if (!$legacy.WaitForExit(5000)) { throw 'Previous tracker is still running. Restart Windows and retry setup.' }
+    }
+}
 Copy-Item "$PSScriptRoot/Jobs.ps1","$PSScriptRoot/Watch.ps1" -Destination $profileDir -Force
 if (!$keep) {
     @{ dashboard = $Dashboard.TrimEnd('/'); token = ConvertFrom-SecureString $token } |
