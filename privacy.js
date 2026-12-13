@@ -6,6 +6,7 @@ export async function cleanup(run, now = Date.now()) {
   for (const table of ["sessions","auth_codes","auth_limits"])
     await run("DELETE FROM " + table + " WHERE expires<=?", now);
   await run("DELETE FROM privacy_requests WHERE status='closed' AND updated<=?", now - 90*day);
+  await run("UPDATE driver_profiles SET map_convoy=NULL WHERE map_convoy IN (SELECT id FROM convoys WHERE departure<=?)",now-6*3600000);
   await run("DELETE FROM notifications WHERE created<=?",now - 30*day);
   await run("DELETE FROM staff_activity WHERE recorded<=?", now - 90*day);
   const clear = "NOT EXISTS(SELECT 1 FROM privacy_requests p WHERE p.uid=users.id AND p.status!='closed')";
@@ -78,7 +79,7 @@ export async function privacy({user, data, auth, all, get, run, reply, audit, se
   const profile = await get(`SELECT name,email,role,status,assigned_rank,terms_version,terms_accepted_at,
     email_verified_at,factor IS NOT NULL AS two_factor_enabled,token IS NOT NULL AS tracker_paired
     FROM users WHERE id=?`,uid);
-  const driverProfile = await get("SELECT bio,truckersmp,avatar,since,exact_date,map_key IS NOT NULL AS map_enabled,map_speed,map_cargo FROM driver_profiles WHERE uid=?",uid);
+  const driverProfile = await get("SELECT bio,truckersmp,avatar,since,exact_date,map_key IS NOT NULL AS map_enabled,map_speed,map_cargo,map_convoy FROM driver_profiles WHERE uid=?",uid);
   const jobs = await all(`SELECT origin,destination,cargo,meters,evidence,source,status,
     logged_at*1000 AS recorded FROM jobs WHERE uid=? ORDER BY id`,uid);
   const applications = await all(`SELECT team,motivation,experience,availability,status,reason,allow_replies,waiting

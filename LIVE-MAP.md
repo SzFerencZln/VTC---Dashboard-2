@@ -34,3 +34,11 @@ npm test
 ```
 
 The builder rejects missing nodes and junction definitions. Before publishing, verify newly added DLC guards, search for cities in each simulator and compare junctions against the installed version.
+
+## Convoy map (7.2)
+
+Open Convoys, choose View on map and use the selector to return to All fleet. Events remain available until six hours after departure. Exact matches for both city names provide provisional pins. Event Team and admins can use Edit pins before meeting time. Click or tap the meeting point, any checkpoints in order and the destination, then save. The dashed line shows stop order only. Changing game or either endpoint clears saved pins.
+
+Registration does not display a convoy label. From 30 minutes before meeting, registered drivers sharing live positions can choose Show my convoy label for one convoy. Labels are visible to approved members on the matching simulator. Leaving, cancellation, absence, disabling position sharing, re-pairing, or changing the game or schedule clears the selection. Telemetry includes single-player and cannot verify server or attendance.
+
+Convoy only filters the visible drivers. Follow group keeps the sharing group in view. Selecting an individual driver shows the nearest fresh convoy marker by straight-line distance in game space. Samples are asynchronous, so reported gaps are estimates.

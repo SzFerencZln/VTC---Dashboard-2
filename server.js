@@ -152,6 +152,10 @@ if (!get("SELECT 1 FROM pragma_table_info('driver_profiles') WHERE name='map_key
   const migration = readFileSync(path.join(import.meta.dirname,"migrations/0010_live_map.sql"),"utf8");
   db.exec("BEGIN;\n"+migration+"\nCOMMIT;");
 }
+if (!get("SELECT 1 FROM pragma_table_info('convoys') WHERE name='waypoints'")) {
+  const migration = readFileSync(path.join(import.meta.dirname,"migrations/0011_convoy_map.sql"),"utf8");
+  db.exec("BEGIN;\n"+migration+"\nCOMMIT;");
+}
 function cleanExpiredData() {
   void cleanup(run).catch(error=>console.error("Privacy cleanup failed",error.message));
 }

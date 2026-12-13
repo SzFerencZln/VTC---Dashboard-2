@@ -145,6 +145,26 @@ test("membership, manual review, telemetry retries and promotions", async (t) =>
   assert.equal(first[0].speed,83);
   assert.equal(first[0].cargo,undefined);
   assert.equal(first[0].key,undefined);
+  const event={title:"Express",game:"ETS2",server:"Sim 1",origin:"Paris",destination:"Berlin",
+    meeting:Date.now()+600000,departure:Date.now()+1200000};
+  const created=await (await api("convoys",{action:"create",...event},admin)).json();
+  const convoy=(action,fields={},session=driver)=>api("convoys",{id:created.id,revision:1,action,...fields},session);
+  assert.equal((await convoy("mapGroup",{enabled:true})).status,409);
+  assert.equal((await convoy("join")).status,200);
+  assert.equal((await map()).drivers[0].convoy,null);
+  assert.equal((await map()).events[0].mine,null);
+  assert.equal((await convoy("mapGroup",{enabled:true})).status,200);
+  assert.equal((await map()).drivers[0].convoy,created.id);
+  await live({...sample,game:"ATS"});
+  assert.equal((await map()).drivers[0].convoy,null);
+  await live(sample);
+  assert.equal((await convoy("leave")).status,200);
+  assert.equal((await map()).drivers[0].convoy,null);
+  await convoy("join");
+  await convoy("mapGroup",{enabled:true});
+  assert.equal((await convoy("cancel",{},admin)).status,200);
+  assert.equal((await map()).drivers[0].convoy,null);
+  assert.equal((await map()).events.length,0);
   await live({...sample,x:-30000});
   assert.equal((await map()).drivers[0].x,-30000);
   await api("map-settings",{...prefs,enabled:false},driver);

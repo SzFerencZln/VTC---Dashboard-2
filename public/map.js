@@ -88,6 +88,7 @@ function roadLayer() {
   };
 }
 
+let requestedConvoy=null;
 function liveMap(container) {
   const root=node("section",undefined,"panel live-map");
   const bar=node("div",undefined,"actions map-bar");
@@ -110,7 +111,7 @@ function liveMap(container) {
   const tools=node("div",undefined,"map-zoom");
   tools.append(button("+",()=>zoom(1.5)),button("-",()=>zoom(1/1.5)),button("Fit",fit));
   const legend=node("div",undefined,"map-key");
-  for (const text of ["Delivering","Free roaming","Signal delayed"])
+  for (const text of ["Delivering","Free roaming","Convoy","Signal delayed"])
     legend.append(node("span",text));
   stage.append(canvas,tools,legend);
   side.append(search,details,roster);
@@ -157,9 +158,149 @@ function liveMap(container) {
 
   let drivers=[],follow=null,cx,cz,scale,width,height,received=0;
   let markers=[],pending=false,failed=false,frame=0,lastDraw=0;
-  const visible=()=>drivers.filter(d=>d.game===game.value);
+  const picker=node("select");
+  picker.setAttribute("aria-label","Map convoy");
+  picker.add(new Option("All fleet",""));
+  const summary=node("div",undefined,"map-event");
+  const mapError=node("p","","remove");
+  mapError.setAttribute("role","alert");
+  bar.insertBefore(picker,status);
+  root.insertBefore(summary,layout);
+  root.insertBefore(mapError,layout);
+
+  let events=[],eventId=requestedConvoy,editing=null,onlyGroup=false,trackGroup=false;
+  requestedConvoy=null;
+  let schedule=false,serverTime=0,sharing=data.mapSettings.enabled,first=true;
+  const event=()=>events.find(e=>e.id===eventId);
+  const group=()=>drivers.filter(d=>d.convoy===eventId && eventId && d.game===game.value);
+  const normalizeCity=s=>s.trim().toLowerCase().normalize("NFD").replace(/\p{M}/gu,"");
+  function pins() {
+    if (editing) return editing.points;
+    const e=event();
+    if (!e || !atlas) return [];
+    if (e.points.length) return e.points;
+    const cities=[e.origin,e.destination].map(label=>atlas.cities.find(c=>normalizeCity(c[2])===normalizeCity(label)));
+    return cities.every(Boolean)?cities.map(c=>c.slice(0,2)):[];
+  }
+  function framePoints(points) {
+    if (!points.length) return;
+    const xs=points.map(p=>p[0]),zs=points.map(p=>p[1]);
+    const left=Math.min(...xs),right=Math.max(...xs),top=Math.min(...zs),bottom=Math.max(...zs);
+    cx=(left+right)/2;
+    cz=(top+bottom)/2;
+    scale=Math.min(.14,Math.max(1,width-130)/Math.max(1,right-left),Math.max(1,height-150)/Math.max(1,bottom-top));
+  }
+  function focusPoints(points) {
+    follow=null;
+    trackGroup=false;
+    framePoints(points);
+    refreshList();
+    draw();
+  }
+  function drawPins(X,Y) {
+    const points=pins();
+    if (!points.length) return;
+    ctx.save();
+    ctx.strokeStyle="#68ceff";
+    ctx.lineWidth=2;
+    ctx.setLineDash([6,6]);
+    ctx.beginPath();
+    for (const [x,z] of points) ctx.lineTo(X(x),Y(z));
+    ctx.stroke();
+    ctx.setLineDash([]);
+    ctx.textAlign="center";
+    ctx.font="bold 12px system-ui";
+    points.forEach(([x,z],i)=>{
+      const a=X(x),b=Y(z);
+      ctx.beginPath();ctx.arc(a,b,12,0,Math.PI*2);
+      ctx.fillStyle=i===0?"#74e3ac":i===points.length-1?"#ffbb6a":"#8edbff";
+      ctx.fill();ctx.strokeStyle="#101822";ctx.stroke();
+      ctx.fillStyle="#101822";
+      ctx.fillText(i===0?"A":i===points.length-1?"B":String(i),a,b+4);
+    });
+    ctx.restore();
+  }
+  function chooseConvoy(id) {
+    eventId=id;
+    editing=null;
+    follow=null;
+    onlyGroup=trackGroup=false;
+    mapError.textContent="";
+    if (event()) game.value=event().game;
+    if (loading!==game.value) void changeGame();
+    else fit();
+  }
+  picker.onchange=()=>chooseConvoy(Number(picker.value)||null);
+
+  async function convoyAction(action,fields) {
+    const e=event();
+    mapError.textContent="";
+    try {
+      await request("convoys",{action,id:e.id,revision:e.revision,...fields});
+      if (!root.isConnected || eventId!==e.id) return;
+      editing=null;
+      await poll(true);
+    } catch (error) {mapError.textContent=error.message;}
+  }
+  function showConvoy() {
+    const e=event();
+    summary.replaceChildren();
+    game.disabled=Boolean(e);
+    picker.disabled=!!editing;
+    if (!e) return;
+    const info=node("div");
+    info.append(node("strong",e.origin+" \u2192 "+e.destination),
+      node("div",e.server+" \u00b7 Meet "+new Date(e.meeting).toLocaleString()+" \u00b7 Depart "+new Date(e.departure).toLocaleTimeString(),"sub"));
+    const actions=node("div",undefined,"actions");
+    const help=node("small",undefined,"sub");
+    summary.append(info,actions,help);
+    const points=pins();
+    if (editing) {
+      help.textContent="Tap the map to add pins in order. A is the meeting point, B is the last pin. Drag to pan. "+points.length+" / 24 pins.";
+      const save=button(points.length?"Save pins":"Remove saved pins",()=>convoyAction("waypoints",{points}),"primary");
+      save.disabled=points.length===1 || (!points.length && !e.points.length);
+      actions.append(button("Undo",()=>{points.pop();showConvoy();draw();}),
+        button("Clear",()=>{points.length=0;showConvoy();draw();}),save,
+        button("Cancel",()=>{editing=null;showConvoy();draw();}));
+      return;
+    }
+    const count=group().length;
+    if (points.length) {
+      actions.append(button("Fit route",()=>focusPoints(points)),button("Meet A",()=>focusPoints([points[0]])));
+      if (points.length>2) {
+        const jump=node("select");
+        jump.setAttribute("aria-label","Jump to checkpoint");
+        jump.add(new Option("Checkpoint...",""));
+        for (let i=1;i<points.length-1;i++) jump.add(new Option("Checkpoint "+i,i));
+        jump.onchange=()=>{if (jump.value) focusPoints([points[Number(jump.value)]]);};
+        actions.append(jump);
+      }
+      actions.append(button("Finish B",()=>focusPoints([points.at(-1)])));
+    }
+    if (schedule && serverTime<e.meeting && atlas) actions.append(button("Edit pins",()=>{
+      editing={revision:e.revision,points:e.points.slice()};
+      trackGroup=false;follow=null;refreshList();draw();
+    }));
+    if (e.live) {
+      actions.append(button(onlyGroup?"Show fleet":"Convoy only",()=>{
+        onlyGroup=!onlyGroup;refreshList();draw();
+      }));
+      if (count || trackGroup) actions.append(button(trackGroup?"Stop group follow":"Follow group",()=>{
+        trackGroup=!trackGroup;follow=null;refreshList();draw();
+      }));
+      if (e.mine && e.mine!=="absent" && sharing)
+        actions.append(button(e.sharing?"Hide convoy label":"Show my convoy label",()=>convoyAction("mapGroup",{enabled:!e.sharing})));
+    }
+    const guidance=points.length?(e.points.length?"Saved pins. ":"City centres only. ")+"Dashed lines show stop order, not navigation. ":"No pins yet. ";
+    const phase=e.live?count+" sharing in this convoy. "+(e.mine && e.mine!=="absent"?
+      sharing?"A blue label identifies you to members for one convoy.":"Enable Live Map sharing to show a convoy label.":"Registration and sharing are separate."):
+      "Live labels open 30 minutes before the meeting.";
+    help.textContent=guidance+phase+" Labels expire six hours after departure.";
+  }
+  const visible=()=>onlyGroup?group():drivers.filter(d=>d.game===game.value);
   const age=d=>d.age+performance.now()-received;
   function fit() {
+    trackGroup=false;
     const tiles=atlas?.tiles;
     if (tiles?.length) {
       const left=Math.min(...tiles.map(t=>t.minX)),right=Math.max(...tiles.map(t=>t.maxX));
@@ -171,6 +312,7 @@ function liveMap(container) {
       cx=cz=0;
       scale=.002;
     }
+    if (event() && !editing) framePoints(pins());
     follow=null;
     refreshList();
     draw();
@@ -185,6 +327,7 @@ function liveMap(container) {
     if (!scale) fit(); else draw();
   }
   function zoom(factor,x=width/2,y=height/2) {
+    if (trackGroup) {trackGroup=false;showConvoy();}
     const next=Math.max(.0007,Math.min(1.5,scale*factor));
     if (!follow) {
       cx+=(x-width/2)*(1/scale-1/next);
@@ -194,6 +337,7 @@ function liveMap(container) {
     draw();
   }
   function select(d) {
+    trackGroup=false;
     follow=d.id;
     scale=Math.max(.09,scale);
     refreshList();
@@ -206,6 +350,7 @@ function liveMap(container) {
   function draw() {
     if (!root.isConnected || !scale) return;
     const active=visible();
+    if (trackGroup) framePoints(group().map(d=>{const p=position(d);return [p.x,p.z];}));
     const target=active.find(d=>d.id===follow);
     if (target) ({x:cx,z:cz}=position(target));
     const X=x=>width/2+(x-cx)*scale,Y=z=>height/2+(z-cz)*scale;
@@ -227,6 +372,7 @@ function liveMap(container) {
       ctx.fillRect(a-1,b-1,3,3);
       ctx.fillText(name,a+6,b+4);
     }
+    drawPins(X,Y);
     markers=[];
     for (const d of active.sort((a,b)=>Number(a.id===follow)-Number(b.id===follow))) {
       const {x,z}=position(d),a=X(x),b=Y(z);
@@ -234,7 +380,7 @@ function liveMap(container) {
       ctx.save();
       ctx.translate(a,b);
       ctx.rotate(-d.heading*Math.PI*2);
-      ctx.fillStyle=age(d)>25000?"#aaa":d.onJob?"#5ee392":"#ff8b38";
+      ctx.fillStyle=age(d)>25000?"#aaa":d.convoy?"#55bbff":d.onJob?"#5ee392":"#ff8b38";
       ctx.strokeStyle=d.id===follow?"white":"#141211";
       ctx.lineWidth=2;
       ctx.beginPath();
@@ -250,6 +396,7 @@ function liveMap(container) {
     lastDraw=performance.now();
   }
   function refreshList() {
+    showConvoy();
     const active=visible();
     const d=active.find(d=>d.id===follow);
     if (!d) follow=null;
@@ -257,6 +404,13 @@ function liveMap(container) {
     details.replaceChildren();
     if (d) {
       const info=[d.onJob?"Delivering":"Free roaming"];
+      if (d.convoy) info.unshift(events.find(e=>e.id===d.convoy)?.title);
+      if (d.convoy && age(d)<25000) {
+        const others=active.filter(o=>o.id!==d.id && o.convoy===d.convoy && age(o)<25000)
+          .map(o=>({name:o.name,gap:Math.round(Math.hypot(o.x-d.x,o.z-d.z))}))
+          .sort((a,b)=>a.gap-b.gap);
+        if (others.length) info.push("Nearest: "+others[0].name+" ("+number(others[0].gap)+" m straight-line gap)");
+      }
       if (d.speed!=null) info.push(d.speed+" km/h");
       if (d.cargo) info.push(d.cargo);
       details.append(node("strong",d.name),node("p",info.join(" / ")),node("small","","sub"),
@@ -267,7 +421,7 @@ function liveMap(container) {
       if (!driver.name.toLowerCase().includes(search.value.trim().toLowerCase())) continue;
       const item=button(driver.name,()=>select(driver));
       item.setAttribute("aria-pressed",String(follow===driver.id));
-      item.append(node("small",driver.onJob?"Delivering":"Free roaming","sub"));
+      item.append(node("small",driver.convoy?"Convoy":driver.onJob?"Delivering":"Free roaming","sub"));
       roster.append(item);
     }
     const normalize=s=>s.toLowerCase().normalize("NFD").replace(/\p{M}/gu,"");
@@ -276,6 +430,7 @@ function liveMap(container) {
       if (!normalize(name).includes(query)) continue;
       const city=button(name,()=>{
         follow=null;
+        trackGroup=false;
         cx=x;cz=z;scale=Math.min(width,height)/5800;
         refreshList();
         draw();
@@ -290,13 +445,37 @@ function liveMap(container) {
     const d=drivers.find(d=>d.id===follow);
     if (d) details.querySelector("small").textContent="Updated "+Math.floor(age(d)/1000)+"s ago";
   }
-  async function poll() {
-    if (pending || document.hidden || !root.isConnected) return;
+  let sequence=0;
+  async function poll(force=false) {
+    if ((pending && force!==true) || document.hidden || !root.isConnected) return;
+    const seq=++sequence;
     pending=true;
     const start=performance.now();
     try {
       const result=await request("map");
-      if (!root.isConnected) return;
+      if (!root.isConnected || seq!==sequence) return;
+      const previous=event();
+      events=result.events.map(e=>({...e,points:JSON.parse(e.waypoints)}));
+      schedule=result.schedule;
+      serverTime=result.now;
+      sharing=result.enabled;
+      if (editing && (!schedule || event()?.revision!==editing.revision || serverTime>=event()?.meeting)) {
+        editing=null;
+        mapError.textContent="The convoy changed or the meeting started. Editing closed.";
+      }
+      if (eventId && !event()) {
+        eventId=null;onlyGroup=trackGroup=false;
+        mapError.textContent="This convoy was cancelled or its map window ended.";
+      }
+      if (!event()?.live) onlyGroup=trackGroup=false;
+      const options=events.map(e=>[e.id,e.game+" / "+e.title+" / "+new Date(e.departure).toLocaleDateString()]);
+      const signature=JSON.stringify(options);
+      if (picker.dataset.options!==signature) {
+        picker.replaceChildren(new Option("All fleet",""));
+        for (const [id,label] of options) picker.add(new Option(label,id));
+        picker.dataset.options=signature;
+      }
+      picker.value=eventId?String(eventId):"";
       const old=new Map(drivers.map(d=>[d.id,d]));
       const now=performance.now();
       drivers=result.drivers.map(d=>{
@@ -304,12 +483,17 @@ function liveMap(container) {
         const from=prev?.game===d.game && Math.hypot(prev.to.x-to.x,prev.to.z-to.z)<5000 ? prev.to : to;
         return {...d,from,to,age:d.age+now-start};
       }).filter(d=>d.age<45000);
-      if (!received && drivers.length) game.value=(drivers.find(d=>d.id===data.user.id)||drivers[0]).game;
-      if (!received) void changeGame();
+      if (event() && (first || previous?.game!==event().game)) chooseConvoy(eventId);
+      else if (first && drivers.length) {
+        game.value=(drivers.find(d=>d.id===data.user.id)||drivers[0]).game;
+        void changeGame();
+      }
+      first=false;
       received=now;
       failed=false;
-    } catch { failed=true; }
-    finally {pending=false;}
+    } catch { if (seq===sequence) failed=true; }
+    finally {if (seq===sequence) pending=false;}
+    if (seq!==sequence || !root.isConnected) return;
     refreshList();draw();
   }
   const pointers=new Map();
@@ -330,7 +514,7 @@ function liveMap(container) {
       const dist=p=>Math.hypot(other.clientX-p.clientX,other.clientY-p.clientY);
       zoom(dist(e)/Math.max(1,dist(prev)),e.offsetX,e.offsetY);
     } else {
-      if (follow) {follow=null;refreshList();}
+      if (follow || trackGroup) {follow=null;trackGroup=false;refreshList();}
       cx-=(e.clientX-prev.clientX)/scale;
       cz-=(e.clientY-prev.clientY)/scale;
       draw();
@@ -340,13 +524,16 @@ function liveMap(container) {
     pointers.delete(e.pointerId);
     if (tap) {
       const hit=markers.findLast(m=>Math.hypot(e.offsetX-m.a,e.offsetY-m.b)<20);
-      if (hit) select(hit.d);
+      if (editing && atlas) {
+        if (editing.points.length<24) editing.points.push([Math.round(cx+(e.offsetX-width/2)/scale),Math.round(cz+(e.offsetY-height/2)/scale)]);
+        showConvoy();draw();
+      } else if (hit) select(hit.d);
     }
     tap=null;
   };
   canvas.onpointercancel=e=>{pointers.delete(e.pointerId);tap=null;};
   canvas.onwheel=e=>{e.preventDefault();zoom(e.deltaY<0?1.25:.8,e.offsetX,e.offsetY);};
-  game.onchange=changeGame;
+  game.onchange=()=>{first=false;void changeGame();};
   search.oninput=refreshList;
   const observer=new ResizeObserver(resize);
   observer.observe(stage);

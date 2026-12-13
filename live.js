@@ -1,3 +1,5 @@
+import {mapEvents} from "./convoys.js";
+
 // Shared by the local server and the Cloudflare object. Never persist positions.
 export class FleetPresence {
   #positions=new Map();
@@ -36,16 +38,22 @@ export async function fleetMap({route,user,get,all,run,reply,data,fail,secret,fl
   }
   if (route==="GET /api/map") {
     const rows=await fleet.list();
-    if (!rows.length) return reply({drivers:[]});
-    const members=await all(`SELECT u.name,u.id,p.map_key FROM users u JOIN driver_profiles p ON u.id=p.uid
+    const now=Date.now();
+    const events=await mapEvents(all,uid,now);
+    const schedule=user.role==="admin" || !!(await get("SELECT 1 FROM applications WHERE uid=? AND team='ET' AND status='accepted'",uid));
+    const result={events,now,schedule,enabled:!!(await get("SELECT 1 FROM driver_profiles WHERE uid=? AND map_key IS NOT NULL",uid))};
+    if (!rows.length) return reply({...result,drivers:[]});
+    const members=await all(`SELECT u.name,u.id,p.map_key,p.map_convoy FROM users u JOIN driver_profiles p ON u.id=p.uid
       WHERE u.status='approved' AND p.map_key IS NOT NULL`);
     const keys=new Map(members.map(m=>[m.id,m]));
     const drivers=[];
     for (const {key,time,...point} of rows) {
       const member=keys.get(point.id);
-      if (member && key===member.map_key) drivers.push({...point,name:member.name});
+      if (!member || key!==member.map_key) continue;
+      const convoy=events.find(e=>e.id===member.map_convoy && e.game===point.game && e.live);
+      drivers.push({...point,name:member.name,convoy:convoy?.id??null});
     }
-    return reply({drivers});
+    return reply({...result,drivers});
   }
   const row=await get("SELECT map_key,map_speed,map_cargo FROM driver_profiles WHERE uid=?",uid);
   const config={...preferences(row),key:row?.map_key};

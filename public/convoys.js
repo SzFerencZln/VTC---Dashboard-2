@@ -141,6 +141,13 @@ function convoyCalendar(container) {
     if (event.mine && !event.cancelled)
       box.append(node("p",past && event.mine==="registered" ? "Attendance not yet marked" : status[event.mine],"overline"));
     const actions = node("div",undefined,"actions");
+    if (!event.cancelled && event.departure>state.mapCutoff)
+      actions.append(button("View on map",()=>{
+        requestedConvoy=event.id;
+        page="Live Map";
+        render();
+        $("#dashboard h1").focus();
+      }));
     if (!event.cancelled && !past) {
       if (!event.mine || event.mine==="registered") actions.append(button(event.mine?"Leave convoy":"Join convoy",async()=>{
         await call(event.mine?"leave":"join",event);
@@ -190,6 +197,7 @@ function convoyCalendar(container) {
     form.elements.notes.required=false;
     for (const [key,max] of Object.entries({title:90,server:80,origin:120,destination:120,notes:1500}))
       form.elements[key].maxLength=max;
+    if (event?.waypoints && event.waypoints!=="[]") form.append(node("p","Changing the game, meeting point or destination clears the saved pins.","sub"));
     if (event) for (const key of ["title","game","server","origin","destination","notes","meeting","departure"])
       form.elements[key].value = ["meeting","departure"].includes(key) ? local(event[key]) : event[key];
     form.onsubmit = async e=>{

@@ -1,3 +1,14 @@
+const early=30*60*1000,late=6*60*60*1000;
+
+export async function mapEvents(all,uid,now) {
+  return all(`SELECT c.id,c.title,c.game,c.server,c.origin,c.destination,c.meeting,c.departure,
+    c.revision,c.waypoints,c.meeting<=? AS live,s.attendance AS mine,
+    coalesce(p.map_convoy=c.id,0) AS sharing
+    FROM convoys c LEFT JOIN convoy_signups s ON s.convoy=c.id AND s.uid=?
+    LEFT JOIN driver_profiles p ON p.uid=s.uid
+    WHERE c.cancelled=0 AND c.departure>? ORDER BY c.departure,c.id`,now+early,uid,now-late);
+}
+
 export async function convoys({user,data,all,get,run,reply,audit,field,fail}) {
   const {action,id,revision} = data;
   const now = Date.now();
@@ -11,7 +22,7 @@ export async function convoys({user,data,all,get,run,reply,audit,field,fail}) {
       max(CASE WHEN s.uid=? THEN s.attendance END) AS mine
       FROM convoys c LEFT JOIN convoy_signups s ON c.id=s.convoy
       GROUP BY c.id ORDER BY c.departure,c.id`,user.id);
-    return reply({events,schedule,control,now});
+    return reply({events,schedule,control,now,mapCutoff:now-late});
   }
   if (action!=="create" && !Number.isSafeInteger(id)) fail(400,"Invalid convoy.");
   if (action==="roster") {
@@ -22,6 +33,30 @@ export async function convoys({user,data,all,get,run,reply,audit,field,fail}) {
   }
   if (action!=="create" && !Number.isSafeInteger(revision)) fail(400,"Refresh the convoy list.");
   const conflict = () => fail(409,"The convoy or registration changed. Refresh and try again.");
+  if (action==="mapGroup") {
+    if (typeof data.enabled!=="boolean") fail(400,"Choose whether to share.");
+    const result=data.enabled
+      ? await run(`UPDATE driver_profiles SET map_convoy=? WHERE uid=? AND map_key IS NOT NULL
+          AND EXISTS(SELECT 1 FROM convoys c JOIN convoy_signups s ON s.convoy=c.id
+          WHERE c.id=? AND c.revision=? AND c.cancelled=0 AND c.meeting<=? AND c.departure>?
+          AND s.uid=? AND s.attendance!='absent')`,id,user.id,id,revision,now+early,now-late,user.id)
+      : await run("UPDATE driver_profiles SET map_convoy=NULL WHERE uid=? AND map_convoy=?",user.id,id);
+    if (!result.changes) fail(409,"Check registration, live sharing and convoy times, then refresh.");
+    return reply({ok:true});
+  }
+  if (action==="waypoints") {
+    if (!schedule) fail(403,"Event Team or admin access required.");
+    const points=data.points;
+    if (!Array.isArray(points) || points.length===1 || points.length>24 ||
+      !points.every(p=>Array.isArray(p) && p.length===2 &&
+        p.every(n=>Number.isSafeInteger(n) && Math.abs(n)<=1000000)))
+      fail(400,"Choose a meeting point and finish, with up to 22 checkpoints.");
+    const result=await run(`UPDATE convoys SET waypoints=?,revision=revision+1
+      WHERE id=? AND revision=? AND cancelled=0 AND meeting>?`,JSON.stringify(points),id,revision,now);
+    if (!result.changes) conflict();
+    await audit("Updated convoy map #"+id);
+    return reply({ok:true});
+  }
   if (["create","edit","cancel"].includes(action)) {
     if (!schedule) fail(403,"Event Team or admin access required.");
     if (action==="cancel") {
@@ -45,9 +80,10 @@ export async function convoys({user,data,all,get,run,reply,audit,field,fail}) {
       await audit("Scheduled convoy #"+created.id);
       return reply(created,201);
     }
-    const result = await run(`UPDATE convoys SET title=?,game=?,server=?,origin=?,destination=?,notes=?,
+    const result = await run(`UPDATE convoys SET waypoints=CASE WHEN game<>? OR origin<>? OR destination<>? THEN '[]' ELSE waypoints END,
+      title=?,game=?,server=?,origin=?,destination=?,notes=?,
       meeting=?,departure=?,revision=revision+1 WHERE id=? AND revision=? AND cancelled=0 AND meeting>?`,
-      ...fields,id,revision,now);
+      game,fields[3],fields[4],...fields,id,revision,now);
     if (!result.changes) conflict();
     await audit("Edited convoy #"+id);
     return reply({ok:true});

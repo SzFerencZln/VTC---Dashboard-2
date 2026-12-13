@@ -147,6 +147,7 @@ document.addEventListener("visibilitychange", checkExpiry);
 window.addEventListener("pageshow", checkExpiry);
 function showAuth() {
   selectedDriver = null;
+  requestedConvoy = null;
   fleetPage = 1;
   fleetSize = 25;
   for (const state of [historyPaging,boardPaging]) {

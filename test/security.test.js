@@ -370,3 +370,36 @@ test("Live presence expires after 45 seconds and keeps only the last point",asyn
   t.mock.timers.tick(1);
   assert.deepEqual(fleet.list(),[]);
 });
+
+test("Convoy pins require event permission and labels respect consent and timing",async t=>{
+  const {api,run,get}=fixture(t);
+  const admin=(await api("login",login)).session;
+  run("INSERT INTO users(name,password,role,status) SELECT 'Driver',password,'driver','approved' FROM users WHERE id=1");
+  const driver=(await api("login",{name:"Driver",password})).session;
+  const now=Date.now();
+  const fields={title:"Run",game:"ATS",server:"Sim",origin:"Phoenix",destination:"Las Vegas",
+    meeting:now+3600000,departure:now+7200000};
+  const {id}=(await api("convoys",{...fields,action:"create"},admin)).body;
+  const call=(session,action,extra={})=>api("convoys",{action,id,revision:1,...extra},session);
+  const points=[[1,2],[8,9],[7,4]];
+  assert.equal((await call(driver,"waypoints",{points})).status,403);
+  for (const bad of [[[1,2]],[[1,2],["3",4]],Array(25).fill([1,2])])
+    assert.equal((await call(admin,"waypoints",{points:bad})).status,400);
+  run("INSERT INTO applications(team,uid,status) VALUES('ET',2,'accepted')");
+  assert.equal((await call(driver,"waypoints",{points})).status,200);
+  assert.equal((await call(admin,"waypoints",{points})).status,409);
+  assert.deepEqual(JSON.parse(get("SELECT waypoints FROM convoys").waypoints),points);
+  assert.equal((await call(driver,"join",{revision:2})).status,200);
+  const label=()=>call(driver,"mapGroup",{revision:2,enabled:true});
+  assert.equal((await label()).status,409);
+  run("UPDATE driver_profiles SET map_key='sample' WHERE uid=2");
+  assert.equal((await label()).status,409);
+  run("UPDATE convoys SET meeting=? WHERE id=?",now-1000,id);
+  assert.equal((await call(admin,"waypoints",{revision:2,points})).status,409);
+  assert.equal((await label()).status,200);
+  run("UPDATE driver_profiles SET map_key=NULL WHERE uid=2");
+  assert.equal(get("SELECT map_convoy FROM driver_profiles WHERE uid=2").map_convoy,null);
+  run("UPDATE driver_profiles SET map_key='sample' WHERE uid=2");
+  run("UPDATE convoys SET meeting=?,departure=? WHERE id=?",now-8*3600000,now-7*3600000,id);
+  assert.equal((await label()).status,409);
+});
