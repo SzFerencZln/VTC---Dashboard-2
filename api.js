@@ -22,6 +22,11 @@ function field(value, max = 100) {
     fail(400, "Missing or invalid text field.");
   return value.trim();
 }
+function truckersLink(value) {
+  const match = /^https?:\/\/(?:www\.)?truckersmp\.com\/user\/([1-9]\d{0,15})\/?(?:[?#].*)?$/i.exec(field(value,500));
+  if (!match) fail(400,"Enter a TruckersMP profile link like https://truckersmp.com/user/123456.");
+  return "https://truckersmp.com/user/"+match[1];
+}
 export async function dispatch({
   get,
   all,
@@ -90,11 +95,8 @@ export async function dispatch({
     if (applying || route === "POST /api/register") {
       if (data.termsVersion !== "2026-12-12")
         fail(400, "Please refresh and accept the current Terms of Service before submitting.");
-      const profile = applying && /^https?:\/\/(?:www\.)?truckersmp\.com\/user\/([1-9]\d{0,15})\/?(?:[?#].*)?$/i.exec(field(data.profile, 500));
-      if (applying && !profile)
-        fail(400, "Enter a TruckersMP profile link like https://truckersmp.com/user/123456.");
       const application = applying ? JSON.stringify({
-        profile: "https://truckersmp.com/user/" + profile[1],
+        profile: truckersLink(data.profile),
         about: field(data.about, 1000),
         motivation: field(data.motivation, 1000),
       }) : null;
@@ -176,6 +178,27 @@ export async function dispatch({
       );
   if (!user) fail(401, "Sign in required.");
   if (route === "POST /api/security") return auth.settings(user,hash(cookie));
+  if (route === "POST /api/profile") {
+    const {id,action} = data;
+    if (!Number.isSafeInteger(id)) fail(400,"Choose a driver.");
+    if (action==="save") {
+      if (id!==user.id) fail(403,"You can only edit your own profile.");
+      const {bio,avatar,truckersmp} = data;
+      if (typeof bio!=="string" || bio.length>400 || typeof truckersmp!=="string")
+        fail(400,"Use a bio of up to 400 characters and a valid profile link.");
+      if (typeof avatar!=="string" || avatar.length>13500 ||
+          (avatar && !/^data:image\/jpeg;base64,\/9j\/[A-Za-z0-9+/]+={0,2}$/.test(avatar)))
+        fail(400,"Choose a valid profile photo.");
+      await run("UPDATE driver_profiles SET bio=?,truckersmp=?,avatar=? WHERE uid=?",
+        bio.trim(),truckersmp.trim() ? truckersLink(truckersmp) : "",avatar,id);
+    } else if (action!=="view") fail(400,"Invalid profile action.");
+    const profile = await get(`SELECT p.bio,p.truckersmp,p.avatar,p.since,p.exact_date,u.name,
+      (SELECT group_concat(team) FROM applications WHERE uid=u.id AND status='accepted') AS teams,
+      (SELECT max(meters) FROM jobs WHERE uid=u.id AND status='approved' AND source!='distance') AS longest
+      FROM driver_profiles p JOIN users u ON u.id=p.uid WHERE u.status='approved' AND u.id=?`,id);
+    if (!profile) fail(404,"Driver profile unavailable.");
+    return reply(profile);
+  }
   const admin = user.role === "admin";
   const staff = admin || Boolean(user.hr);
   const audit = (action,subject=null) => run(
@@ -557,7 +580,7 @@ export async function dispatch({
       recruitment: await openings(user.id),
       jobs,
       leaderboard,
-      recentJobs: await all(`SELECT u.name,j.origin,j.destination,j.cargo,j.meters/1000.0 AS km,j.logged_at
+      recentJobs: await all(`SELECT u.id AS uid,u.name,j.origin,j.destination,j.cargo,j.meters/1000.0 AS km,j.logged_at
         FROM jobs j JOIN users u ON u.id=j.uid
         WHERE u.status='approved' AND j.status='approved' AND j.source IN ('manual','tracker')
         ORDER BY j.logged_at DESC,j.id DESC LIMIT 10`),

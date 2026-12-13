@@ -146,6 +146,7 @@ function checkExpiry() {
 document.addEventListener("visibilitychange", checkExpiry);
 window.addEventListener("pageshow", checkExpiry);
 function showAuth() {
+  selectedDriver = null;
   fleetPage = 1;
   fleetSize = 25;
   for (const state of [historyPaging,boardPaging]) {
@@ -252,7 +253,7 @@ async function refresh() {
   });
   settings.id = "settings";
   $("#account").replaceChildren(
-    node("strong", data.user.name),
+    profileLink(data.user.id,data.user.name),
     settings,
     button("Sign out", async () => {
       await request("logout", {});
@@ -331,7 +332,7 @@ function overview(container) {
   for (const job of recent) {
     const row = node("div",undefined,"row");
     const heading = node("div",undefined,"recent-heading");
-    heading.append(node("strong",job.name),node("strong",number(job.km)+" km"));
+    heading.append(profileLink(job.uid,job.name),node("strong",number(job.km)+" km"));
     const logged = job.logged_at ? new Date(job.logged_at*1000).toLocaleString(undefined,{
       month:"short",day:"numeric",hour:"2-digit",minute:"2-digit"
     }) : "";
@@ -386,7 +387,7 @@ function standings(container) {
     const meters = weeklyBoard ? driver.weeklyMeters : driver.meters;
     const free = weeklyBoard ? driver.weeklyExtraMeters : driver.extraMeters;
     return {
-      name:driver.name, jobs:weeklyBoard ? driver.weeklyJobs : driver.jobs,
+      id:driver.id, name:driver.name, jobs:weeklyBoard ? driver.weeklyJobs : driver.jobs,
       free, freePoints:Math.floor(free/1000), delivered:meters-free, points:Math.floor(meters/1000)
     };
   }).sort((a,b)=>b[boardMetric]-a[boardMetric] ||
@@ -409,7 +410,7 @@ function standings(container) {
       free:km(d.free)+(d.free+d.delivered ? " · "+number(Math.round(100*d.free/(d.free+d.delivered)))+"% of driving distance" : "")
     };
     const score = {points:number(d.points)+" pts",jobs:number(d.jobs)+(d.jobs===1?" job":" jobs"),free:number(d.freePoints)+" pts"};
-    info.append(node("strong",position+". "+d.name),node("p",details[boardMetric],"sub"));
+    info.append(profileLink(d.id,position+". "+d.name),node("p",details[boardMetric],"sub"));
     row.append(info,node("strong",score[boardMetric]));
     return row;
   });
@@ -1317,7 +1318,7 @@ function securityPanel(container) {
 }
 function render() {
   clearTimeout(deadlineTimer);
-  const pages = { Overview: overview, Leaderboard: standings, Convoys: convoyCalendar, "Log a job": manual, Tracker: tracker };
+  const pages = { Overview: overview, Leaderboard: standings, Drivers: driverDirectory, Convoys: convoyCalendar, "Log a job": manual, Tracker: tracker };
   if (data.staff) pages[data.user.role === "admin" ? "Admin review" : "Driver applications"] = reviews;
   if (data.recruitment) pages.Recruitment = recruitment;
   if (data.staff && data.members) pages.Members = members;
@@ -1325,7 +1326,7 @@ function render() {
   if (data.user.role === "admin") pages["Privacy & activity"] = adminPrivacy;
   const settings = page === "Settings";
   if (!settings && !pages[page]) page = "Overview";
-  $("#dashboard h1").textContent = settings ? "Settings" : "Dispatch board.";
+  $("#dashboard h1").textContent = settings ? "Settings" : page==="Drivers" ? "Driver profiles" : "Dispatch board.";
   $("#settings").setAttribute("aria-current", settings ? "page" : "false");
   restoreResetForm();
   const nav = $("#nav"),

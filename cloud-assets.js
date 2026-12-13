@@ -8,6 +8,7 @@ for (const name of [
   "style.css",
   "app.js",
   "convoys.js",
+  "profiles.js",
   "NorrFoodSetup.exe",
   "tracker.zip",
 ]) {

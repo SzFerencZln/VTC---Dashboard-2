@@ -290,3 +290,25 @@ test("scheduled cleanup respects grace periods, open requests, accepted roles an
   assert.equal(get("SELECT count(*) n FROM staff_activity").n,0);
   assert.equal(get("SELECT meters FROM jobs").meters,2500);
 });
+
+test("Only approved members see profiles and only the owner can edit",async t=>{
+  const {api,run,get}=fixture(t);
+  const admin=(await api("login",login)).session;
+  const view={action:"view",id:2};
+  run("INSERT INTO users(name,password,role,status) SELECT 'Driver',password,'driver','pending' FROM users WHERE id=1");
+  assert.equal((await api("profile",view)).status,401);
+  assert.equal((await api("profile",view,admin)).status,404);
+  assert.equal((await api("review",{kind:"user",id:2,status:"approved"},admin)).status,200);
+  const member=(await api("login",{name:"Driver",password})).session;
+  const save={action:"save",id:2,bio:" Hello ",avatar:"",truckersmp:"https://truckersmp.com/user/123/?x"};
+  assert.equal((await api("profile",save,admin)).status,403);
+  for (const bad of [{bio:"a".repeat(401)},{avatar:"bad"},{truckersmp:"https://example.com"}])
+    assert.equal((await api("profile",{...save,...bad},member)).status,400);
+  assert.equal((await api("profile",save,member)).status,200);
+  run("INSERT INTO jobs(uid,source,status,meters) VALUES(2,'tracker','approved',1200000),(2,'manual','pending',2000000),(2,'distance','approved',3000000)");
+  const {since,...profile}=(await api("profile",view,admin)).body;
+  assert.ok(since>0);
+  assert.deepEqual(profile,{name:"Driver",bio:"Hello",avatar:"",truckersmp:"https://truckersmp.com/user/123",exact_date:1,teams:null,longest:1200000});
+  assert.equal((await api("privacy",{action:"erase",password,confirmation:"DELETE"},member)).status,200);
+  assert.ok(!get("SELECT uid FROM driver_profiles WHERE uid=2"));
+});

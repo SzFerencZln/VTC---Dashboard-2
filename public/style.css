@@ -653,6 +653,77 @@ nav [aria-current="page"] {
   border-radius: .6rem;
 }
 .thread small { display: block; }
+.profile-link {
+  padding: 0;
+  text-align: left;
+  color: var(--ink);
+  font-weight: 700;
+  background: none;
+  border: none;
+  overflow-wrap: anywhere;
+}
+.profile-link:hover { color: var(--orange); background: transparent; text-decoration: underline; }
+#account .profile-link { white-space: normal; margin-right: auto; min-width: 0; }
+.driver-directory {
+  display: grid;
+  grid-template-columns: minmax(15rem, 1fr) minmax(0, 2.45fr);
+  align-items: start;
+  gap: 1.25rem;
+}
+.driver-menu { padding: 1.25rem; }
+.driver-menu .profile-self { width: 100%; margin-block: .75rem; color: var(--orange); }
+.driver-options { max-height: 60vh; overflow-y: auto; scrollbar-color: var(--line) transparent; }
+.driver-options button {
+  display: block;
+  width: 100%;
+  padding: .75rem;
+  border: none;
+  text-align: left;
+  overflow-wrap: anywhere;
+}
+.driver-options button[aria-pressed=true] { background: #422d1d; color: var(--orange); }
+.driver-sheet { display: grid; min-width: 0; gap: 1rem; overflow-wrap: anywhere; scroll-margin-top: 1rem; }
+.driver-card { background: linear-gradient(110deg,#35261c,var(--card) 65%); border-top: 3px solid var(--orange); }
+.driver-heading, .driver-meta { display: flex; gap: 1rem; align-items: center; flex-wrap: wrap; }
+.driver-heading > div, .driver-heading input { flex: 1 1 12rem; min-width: 0; }
+.driver-heading .tag { margin: .25rem .25rem 0 0; }
+.driver-heading h2 { font-size: clamp(1.65rem,3vw,2.4rem); margin: 0; line-height: 1.2; }
+.driver-avatar {
+  width: 5.5rem;
+  height: 5.5rem;
+  border-radius: 50%;
+  border: 2px solid var(--orange);
+  background: #4a2d18;
+  display: grid;
+  place-items: center;
+  color: var(--orange);
+  font-size: 2rem;
+  font-weight: 800;
+}
+.driver-bio { white-space: pre-wrap; color: var(--ink); }
+.driver-meta { justify-content: space-between; margin-top: 1.25rem; padding-top: 1rem; border-top: 1px solid var(--line); }
+.driver-sheet table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
+.driver-sheet :is(th,td) { text-align: right; padding: .7rem .2rem; border-bottom: 1px solid var(--line); }
+.driver-sheet th:first-child { text-align: left; }
+.driver-sheet tr:first-child { color: var(--orange); }
+.driver-sheet .sub:last-child { margin-bottom: 0; }
+.profile-editor label,.profile-editor p,.profile-editor h2 { margin: 0; }
+.profile-editor label { min-width: 0; }
+.profile-editor p:empty { display: none; }
+.badge-grid { display: grid; grid-template-columns: repeat(auto-fit,minmax(min(100%,13rem),1fr)); gap: .75rem; }
+.driver-badge { display: flex; align-items: center; gap: .75rem; background: var(--bg); border-radius: .6rem; padding: .85rem; color: #b6aba2; }
+.driver-badge small { display: block; font-size: .82rem; }
+.driver-badge span { display: grid; place-items: center; border-radius: 50%; width: 2.6rem; height: 2.6rem; flex: none; font-weight: 800; border: 1px dashed var(--line); }
+.driver-badge.earned { color: var(--ink); }
+.driver-badge.earned span { border: 1px solid var(--orange); background: #422d1d; color: var(--orange); }
+@media (max-width:760px) {
+  .driver-directory { grid-template-columns: minmax(0,1fr); }
+  .driver-options { max-height: 8.5rem; }
+  .driver-avatar { width: 4rem; height: 4rem; }
+  .driver-heading > div { flex-basis: 8rem; }
+  .driver-sheet table { font-size: .86rem; }
+  .driver-sheet th:first-child { width: 29%; }
+}
 .convoys > .titlebar { margin-bottom: 1.25rem; }
 .convoys h2, .convoy-dialog h2 { margin: 0; letter-spacing: -.035em; }
 .convoy-grid { display: grid; grid-template-columns: minmax(18rem, .85fr) minmax(0, 1.7fr); gap: 1.25rem; align-items: start; }
