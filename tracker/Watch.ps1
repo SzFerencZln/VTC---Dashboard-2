@@ -1,4 +1,4 @@
-﻿param([string]$ProfilePath = (Join-Path $env:LOCALAPPDATA 'VTC Dispatch'))
+﻿param([string]$ProfilePath = (Join-Path $env:LOCALAPPDATA 'VTC Dispatch'),[int]$DesktopId=0)
 $ErrorActionPreference = 'Stop'
 . "$PSScriptRoot/Jobs.ps1"
 Add-Type -AssemblyName System.Net.Http
@@ -27,7 +27,20 @@ try {
     $nextSend = [datetime]::MinValue
     $sending = $null
     $pluginStatus = $null
+    $nextStatus = $nextCheck = [datetime]::MinValue
+    $checkTask = $null
+    $connection = 'Checking dashboard'
+    if ($DesktopId) {
+        [Console]::OutputEncoding = [Text.UTF8Encoding]::new($false)
+        $desktop = Get-Process -Id $DesktopId
+        $stop = [Threading.EventWaitHandle]::OpenExisting("Local\NorrFoodStop$DesktopId")
+    }
     while ($true) {
+        if ($DesktopId -and ($stop.WaitOne(0) -or $desktop.HasExited)) {
+            Flush-Distance $state
+            Save-TrackerState $state $statePath
+            break
+        }
         $game = Get-Process -Name eurotrucks2,amtrucks -ErrorAction SilentlyContinue | Select-Object -First 1
         $frame = $null
         if ($game) {
@@ -87,6 +100,29 @@ try {
             $sharing = $null
             $nextLive = [datetime]::UtcNow.AddSeconds(30)
         }
+        if ($DesktopId) {
+            # Health checks run asynchronously and never enter the delivery queue.
+            if ($checkTask -and $checkTask.IsCompleted) {
+                try {
+                    $health = $checkTask.GetAwaiter().GetResult()
+                    $connection = if ($health.IsSuccessStatusCode) { 'Connected' }
+                        elseif ([int]$health.StatusCode -eq 401) { 'Pairing expired' }
+                        else { "Dashboard HTTP $([int]$health.StatusCode)" }
+                    $health.Dispose()
+                } catch { $connection = 'Offline - retrying' }
+                finally { $checkBody.Dispose(); $checkTask = $null }
+            }
+            if (!$checkTask -and [datetime]::UtcNow -ge $nextCheck) {
+                $checkBody = [Net.Http.StringContent]::new('{}',[Text.Encoding]::UTF8,'application/json')
+                $checkTask = $client.PostAsync(($config.dashboard.TrimEnd('/') + '/api/check-tracker'),$checkBody)
+                $nextCheck = [datetime]::UtcNow.AddSeconds($(if ($game) { 90 } else { 300 }))
+            }
+            if ([datetime]::UtcNow -ge $nextStatus) {
+                $snapshot = Get-TrackerSnapshot $frame $game $pluginStatus $connection $state.queue.Count $sharing
+                [Console]::WriteLine(($snapshot | ConvertTo-Json -Compress))
+                $nextStatus = [datetime]::UtcNow.AddSeconds(1)
+            }
+        }
         $previous = $frame
         if ($state.freeMeters -and (!$frame -or $frame.OnJob -or $frame.Paused -or
             $state.freeMeters -ge 1000 -or ([datetime]::UtcNow - $lastFlush).TotalSeconds -ge 15)) {
@@ -98,17 +134,20 @@ try {
             try {
                 $response = $sending.GetAwaiter().GetResult()
                 if ($response.IsSuccessStatusCode) {
+                    $connection = 'Connected'
                     $state.queue = @($state.queue | Select-Object -Skip 1)
                     Save-TrackerState $state $statePath
                     $nextSend = [datetime]::MinValue
                 } else {
+                    $connection = if ([int]$response.StatusCode -eq 401) { 'Pairing expired' } else { "Upload HTTP $([int]$response.StatusCode)" }
                     [IO.File]::WriteAllText("$ProfilePath/upload-status.txt","Upload returned HTTP $([int]$response.StatusCode) at $(Get-Date). Delivery retained.")
                 }
                 $response.Dispose()
             } catch [Net.Http.HttpRequestException] {
+                $connection = 'Offline - retrying'
                 # The durable queue will retry when the dashboard is reachable.
             } catch [OperationCanceledException] {
-                # Request timeout.
+                $connection = 'Timed out - retrying'
             } finally { $content.Dispose(); $sending = $null }
         }
         if (!$sending -and $state.queue.Count -and [datetime]::UtcNow -ge $nextSend) {

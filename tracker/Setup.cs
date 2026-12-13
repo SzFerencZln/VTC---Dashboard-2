@@ -20,15 +20,21 @@ class Setup : Form {
     }
 
     Setup() {
-        Text = "NorrFood Express | Tracker setup";
+        bool existing = HasPairing();
+        Text = "NorrFood Express | Tracker 9 setup";
+        BackColor=Color.FromArgb(25,27,32);
+        ForeColor=Color.WhiteSmoke;
+        install.ForeColor=browse.ForeColor=Color.Black;
         Font = new Font("Segoe UI", 10);
         StartPosition = FormStartPosition.CenterScreen;
         ClientSize = new Size(480, 482);
         FormBorderStyle = FormBorderStyle.FixedDialog;
         MaximizeBox = false;
-        var title = new Label { Text = "Connect your tracker", Font = new Font("Segoe UI", 16, FontStyle.Bold) };
-        var help = new Label { Text = "Close your game and paste your private pairing code below.\n\nInstall adds a telemetry plugin and starts the tracker at Windows sign-in. It sends in-game routes, cargo and distance to your paired dashboard, including free driving and single-player sessions. Live map sharing is optional in Settings. Offline jobs retry automatically." };
-        var privacy = new LinkLabel { Text = "Tracker privacy and removal instructions" };
+        var title = new Label { Text = existing ? "Upgrade your tracker" : "Connect your tracker", Font = new Font("Segoe UI", 16, FontStyle.Bold) };
+        var help = new Label();
+        if (existing) help.Text="Close your game and exit the old tray app. Leave the code blank to keep your pairing and job queue. To change drivers, finish all uploads first and enter a new code.\n\nIncludes job and distance uploads, optional Discord sharing and daily update downloads. You choose when to install.";
+        else help.Text="Close ETS2 and ATS. Paste your private pairing code below.\n\nSetup adds a plugin and starts at Windows sign-in. Routes, cargo and distance upload even in single-player. Offline jobs retry. Live Map and Discord are optional. Updates download automatically and ask before installing.";
+        var privacy = new LinkLabel { LinkColor=Color.SandyBrown, Text = "Tracker privacy and removal instructions" };
         privacy.LinkClicked += delegate {
             Process.Start(new ProcessStartInfo("https://norrfood-express.com/legal#tracker") { UseShellExecute = true });
         };
@@ -58,20 +64,25 @@ class Setup : Form {
         AcceptButton = install;
     }
 
+    static bool HasPairing() {
+        return File.Exists(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"VTC Dispatch","config.json"));
+    }
+
     async Task Install() {
         string[] pair = code.Text.Trim().Split('#');
-        Uri address;
-        if (pair.Length != 2 || !Uri.TryCreate(pair[0], UriKind.Absolute, out address)
+        Uri address=null;
+        bool keep=code.Text.Trim().Length==0 && HasPairing();
+        if (!keep && (pair.Length != 2 || !Uri.TryCreate(pair[0], UriKind.Absolute, out address)
             || !System.Text.RegularExpressions.Regex.IsMatch(pair[1], @"^[A-Za-z0-9_-]{43}$")
             || address.UserInfo.Length != 0 || address.AbsolutePath != "/" || address.Query.Length != 0
-            || !(address.Scheme == "https" || (address.Scheme == "http" && address.IsLoopback))) {
+            || !(address.Scheme == "https" || (address.Scheme == "http" && address.IsLoopback)))) {
             status.Text = "Paste the complete pairing code from the dashboard.";
             return;
         }
         install.Enabled = browse.Enabled = code.Enabled = ControlBox = false;
         status.Text = "Checking your account and installing the tracker...";
         try {
-            await Task.Run(() => RunSetup(address.GetLeftPart(UriPartial.Authority), pair[1], folder));
+            await Task.Run(() => RunSetup(keep ? "KeepPairing" : address.GetLeftPart(UriPartial.Authority), keep ? "" : pair[1], folder));
             MessageBox.Show("Tracker installed. Start ETS2 or ATS and accept the SDK prompt.", Text);
             Close();
         } catch (Exception error) {
@@ -85,7 +96,7 @@ class Setup : Form {
         string temp = Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString());
         Directory.CreateDirectory(temp);
         try {
-            foreach (string script in new[]{"Install.ps1","Watch.ps1","Jobs.ps1"}) {
+            foreach (string script in new[]{"Install.ps1","Watch.ps1","Jobs.ps1","NorrFoodTracker.exe"}) {
                 using (var input = Assembly.GetExecutingAssembly().GetManifestResourceStream(script))
                 using (var file = File.Create(Path.Combine(temp, script))) input.CopyTo(file);
             }

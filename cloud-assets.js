@@ -17,6 +17,7 @@ for (const name of [
   "map.js",
   "NorrFoodSetup.exe",
   "tracker.zip",
+  "tracker-release.json",
 ]) {
   await copyFile("public/" + name, "dist/assets/" + name);
 }

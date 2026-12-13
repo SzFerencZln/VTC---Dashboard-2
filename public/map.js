@@ -17,7 +17,7 @@ function mapPreferences() {
   toggle();
   const status=node("p","","sub");
   status.setAttribute("role","status");
-  box.append(node("p","Requires tracker 7.0. Pairing again turns sharing off. Markers expire within 45 seconds of the last update.","sub"),
+  box.append(node("p","Requires tracker 7.0 or newer. Pairing again turns sharing off. Markers expire within 45 seconds of the last update.","sub"),
     button("Save map settings",async()=>{
       const saved=await request("map-settings",Object.fromEntries(Object.entries(fields).map(([k,v])=>[k,v.checked])));
       if (!box.isConnected) return;

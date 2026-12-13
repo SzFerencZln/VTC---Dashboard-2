@@ -225,6 +225,7 @@ const staticFiles = new Map([
   ["/favicon.svg", ["public/favicon.svg", "image/svg+xml"]],
   ["/road.jpg", ["public/road.jpg", "image/jpeg"]],
   ["/tracker-guide", ["tracker/README.md", "text/plain"]],
+  ["/tracker-release.json", ["public/tracker-release.json", "application/json"]],
   ["/tracker.zip", ["public/tracker.zip", "application/zip"]],
   [
     "/NorrFoodSetup.exe",

@@ -24,6 +24,27 @@ function Read-GameFrame([byte[]]$bytes) {
     }
 }
 
+function Get-TrackerSnapshot($frame,$game,$plugin,$connection,$queued,$sharing) {
+    $playing = $null -ne $frame -and $frame.Game -in 1,2
+    $sim = if (!$playing) { '' } elseif ($frame.Game -eq 1) { 'ETS2' } else { 'ATS' }
+    $status = if (!$game) { 'Waiting for ETS2 or ATS' }
+        elseif (!$playing) { if ($plugin -like 'Incompatible*') { 'Update telemetry plugin' } else { 'Waiting for game telemetry' } }
+        elseif ($frame.Paused) { 'Paused' }
+        elseif ($frame.OnJob) { 'Delivering' } else { 'Free roaming' }
+    $record = @{
+        game=$sim; status=$status; connection=$connection; queued=[int]$queued
+        map=[bool]$sharing.enabled; route=''; cargo=''; speed=0
+    }
+    if ($playing) {
+        if ($frame.Speed -ge 0 -and $frame.Speed -le 500) { $record.speed = [int]$frame.Speed }
+        if ($frame.OnJob) {
+            $record.route = "$($frame.Origin) to $($frame.Destination)"
+            $record.cargo = $frame.Cargo
+        }
+    }
+    return $record
+}
+
 function Get-MapSample($frame,$sharing) {
     if (!$frame -or $frame.Paused -or $frame.Game -notin 1,2 -or (!$frame.X -and !$frame.Z)) { return }
     if (!$sharing.enabled -or !$sharing.key) { return @{} }

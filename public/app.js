@@ -510,18 +510,19 @@ function manual(container) {
 function tracker(container) {
   const box = panel("Connect your tracker", "tracker-help"),
     steps = node("ol");
-  box.append(node("p","Tracker 7.0 / Live Map. To upgrade, finish your job and wait for uploads before pairing again. After installing, enable sharing in Settings > Live Map."));
+  box.append(node("p","Tracker 9 for Windows. Already paired? Finish your job, wait for uploads, close the game and exit the tracker from the tray if available. Run setup with the code blank to keep your pairing and Live Map settings."));
   steps.append(
     node("li", "Close ETS2 and ATS, then download and open NorrFoodSetup.exe on your gaming PC."),
     node(
       "li",
-      "Create a pairing code below. Paste it into the installer and click Install.",
+      "First installation only: create a pairing code below. Paste it into the installer and click Install.",
     ),
     node(
       "li",
       "Start the game and accept the SDK prompt. The tracker starts automatically at Windows sign-in.",
     ),
   );
+  steps.append(node("li", "Open NorrFood Express Tracker from Start or the system tray to check uploads and enable optional Discord status. Route and cargo sharing has its own switch."));
   const guide = node("a", "Windows setup guide");
   guide.href = "/tracker-guide";
   const download = node("a", "Download for Windows", "primary");
