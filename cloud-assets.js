@@ -4,6 +4,7 @@ import sharp from "sharp";
 await mkdir("dist/assets", { recursive: true });
 for (const name of [
   "index.html",
+  "favicon.svg",
   "legal.html",
   "style.css",
   "dashboard.css",
