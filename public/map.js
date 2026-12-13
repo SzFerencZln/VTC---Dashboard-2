@@ -29,15 +29,63 @@ function mapPreferences() {
   return box;
 }
 
-function mapPoint(d) {
-  let {x,z}=d;
-  // UK content uses a different game scale. Approximate the boundary near Calais.
-  const col=Math.floor(x/4000),row=Math.floor(z/4000);
-  if (d.game==="ETS2" && col<=-8 && row<=-2 && row>=-14 && (col!==-8 || row!==-2)) {
-    x=(x-32210)*.75+16660;
-    z=(z-6900)*.75+4150;
-  }
-  return {x,z};
+// The tracker and game sector files already use the same X/Z plane.
+function mapPoint({x,z}) { return {x,z}; }
+
+async function loadRoads(game) {
+  const res=await fetch(game==="ATS"?"/usa.roads":"/europe.roads");
+  if (!res.ok) throw Error("Map unavailable");
+  const stream=res.body.pipeThrough(new DecompressionStream("gzip"));
+  const atlas=await new Response(stream).json();
+  const tiles=atlas.tiles.map(([x,z,...groups])=>{
+    const left=x*atlas.cell,top=z*atlas.cell;
+    let minX=Infinity,minZ=Infinity,maxX=-Infinity,maxZ=-Infinity;
+    const paths=groups.map(coords=>{
+      const path=new Path2D();
+      for (let i=0;i<coords.length;) {
+        const count=coords[i++];
+        for (let n=0;n<count;n++) {
+          const px=left+coords[i++],pz=top+coords[i++];
+          minX=Math.min(px,minX);maxX=Math.max(px,maxX);
+          minZ=Math.min(pz,minZ);maxZ=Math.max(pz,maxZ);
+          if (n===0) path.moveTo(px,pz);
+          else path.lineTo(px,pz);
+        }
+      }
+      return path;
+    });
+    return {minX,minZ,maxX,maxZ,paths};
+  });
+  return {...atlas,tiles};
+}
+
+// Cache a margin around the viewport so following a truck doesn't redraw
+// an entire continent for every intermediate animation frame.
+function roadLayer() {
+  const buffer=node("canvas"),paint=buffer.getContext("2d");
+  let cache;
+  return function renderRoads(ctx,atlas,cx,cz,width,height,scale) {
+    const ratio=ctx.getTransform().a;
+    const pad=96;
+    const w=width+2*pad,h=height+2*pad;
+    if (!cache || cache.atlas!==atlas || cache.scale!==scale || cache.ratio!==ratio ||
+        cache.w!==w || cache.h!==h || Math.abs(cx-cache.cx)*scale>pad || Math.abs(cz-cache.cz)*scale>pad) {
+      cache={atlas,scale,ratio,cx,cz,w,h};
+      buffer.width=Math.ceil(w*ratio);
+      buffer.height=Math.ceil(h*ratio);
+      const left=cx-w/(2*scale),top=cz-h/(2*scale);
+      const tiles=atlas.tiles.filter(t=>t.maxX>=left && t.minX<=left+w/scale &&
+        t.maxZ>=top && t.minZ<=top+h/scale);
+      paint.setTransform(ratio*scale,0,0,ratio*scale,-left*scale*ratio,-top*scale*ratio);
+      paint.lineCap=paint.lineJoin="round";
+      for (const layer of [0,1]) {
+        paint.lineWidth=(layer?Math.min(11,1.1+scale*12):Math.min(8,.72+scale*9))/scale;
+        paint.strokeStyle=layer?"#ffb355":"#a4a9b0";
+        for (const tile of tiles) paint.stroke(tile.paths[layer]);
+      }
+    }
+    ctx.drawImage(buffer,(cache.cx-cx)*scale-pad,(cache.cz-cz)*scale-pad,w,h);
+  };
 }
 
 function liveMap(container) {
@@ -50,12 +98,12 @@ function liveMap(container) {
   const layout=node("div",undefined,"map-layout");
   const stage=node("div",undefined,"map-stage");
   const canvas=node("canvas");
-  canvas.setAttribute("aria-label","Approximate fleet positions. Select a driver from the list to follow.");
+  canvas.setAttribute("aria-label","In-game fleet positions. Select a driver from the list to follow.");
   const ctx=canvas.getContext("2d");
   const side=node("div",undefined,"map-side");
   const search=node("input");
   search.type="search";
-  search.placeholder="Find a driver";
+  search.placeholder="Find a driver or city";
   search.setAttribute("aria-label",search.placeholder);
   const roster=node("div",undefined,"map-roster");
   const details=node("div",undefined,"map-details");
@@ -75,7 +123,36 @@ function liveMap(container) {
   }));
   if (root.requestFullscreen && document.fullscreenEnabled)
     bar.append(button("Full screen",()=>document.fullscreenElement?document.exitFullscreen():root.requestFullscreen()));
-  root.append(bar,layout,node("p","Approximate geography by Natural Earth. Game roads and modded maps may differ. Updates every 10 seconds. Includes single-player.","sub"));
+  const source=node("p","","sub");
+  const mapState=node("div",undefined,"map-state");
+  mapState.setAttribute("role","status");
+  stage.append(mapState);
+  root.append(bar,layout,source);
+  const paintRoads=roadLayer();
+  let atlas,loading;
+  async function changeGame() {
+    const simulator=game.value;
+    if (loading===simulator) return;
+    loading=simulator;
+    atlas=null;
+    mapState.hidden=false;
+    mapState.replaceChildren(node("span","Loading "+simulator+" roads..."));
+    source.textContent="";
+    fit();
+    try {
+      const result=await loadRoads(simulator);
+      if (!root.isConnected || loading!==simulator) return;
+      atlas=result;
+      if (!follow) fit();
+      mapState.hidden=true;
+      source.textContent=simulator+" "+atlas.version+" / Game coordinates / Orange highways and grey roads. "+(simulator==="ATS"?"California, Nevada and Arizona. ":"")+" Modded maps and other versions may differ. Includes single-player.";
+      draw();
+    } catch {
+      if (loading!==simulator) return;
+      loading=null;
+      mapState.replaceChildren(node("span","Could not load roads."),button("Retry",changeGame));
+    }
+  }
   container.append(root);
 
   let drivers=[],follow=null,cx,cz,scale,width,height,received=0;
@@ -83,10 +160,17 @@ function liveMap(container) {
   const visible=()=>drivers.filter(d=>d.game===game.value);
   const age=d=>d.age+performance.now()-received;
   function fit() {
-    const us=game.value==="ATS";
-    cx=us?-24000:12000;
-    cz=us?0:-8000;
-    scale=Math.min(width/(us?295000:200000),height/(us?165000:210000));
+    const tiles=atlas?.tiles;
+    if (tiles?.length) {
+      const left=Math.min(...tiles.map(t=>t.minX)),right=Math.max(...tiles.map(t=>t.maxX));
+      const top=Math.min(...tiles.map(t=>t.minZ)),bottom=Math.max(...tiles.map(t=>t.maxZ));
+      cx=(left+right)/2;
+      cz=(top+bottom)/2;
+      scale=Math.min((width-36)/(right-left),(height-86)/(bottom-top));
+    } else {
+      cx=cz=0;
+      scale=.002;
+    }
     follow=null;
     refreshList();
     draw();
@@ -101,7 +185,7 @@ function liveMap(container) {
     if (!scale) fit(); else draw();
   }
   function zoom(factor,x=width/2,y=height/2) {
-    const next=Math.max(.0007,Math.min(.2,scale*factor));
+    const next=Math.max(.0007,Math.min(1.5,scale*factor));
     if (!follow) {
       cx+=(x-width/2)*(1/scale-1/next);
       cz+=(y-height/2)*(1/scale-1/next);
@@ -111,7 +195,7 @@ function liveMap(container) {
   }
   function select(d) {
     follow=d.id;
-    scale=Math.max(.012,scale);
+    scale=Math.max(.09,scale);
     refreshList();
     draw();
   }
@@ -125,24 +209,11 @@ function liveMap(container) {
     const target=active.find(d=>d.id===follow);
     if (target) ({x:cx,z:cz}=position(target));
     const X=x=>width/2+(x-cx)*scale,Y=z=>height/2+(z-cz)*scale;
-    const atlas=fleetAtlas[game.value];
-    ctx.fillStyle="#101d26";
+    ctx.fillStyle="#171b21";
     ctx.fillRect(0,0,width,height);
-    ctx.strokeStyle="#596262";
-    ctx.lineWidth=1;
-    for (const group of [atlas.land,atlas.lines]) {
-      for (const path of group) {
-        ctx.beginPath();
-        for (const [x,z] of path) ctx.lineTo(X(x),Y(z));
-        if (group===atlas.land) {
-          ctx.closePath();
-          ctx.fillStyle="#293637";
-          ctx.fill();
-        }
-        ctx.stroke();
-      }
-    }
-    ctx.font="12px system-ui";
+    if (!atlas) {markers=[];return;}
+    paintRoads(ctx,atlas,cx,cz,width,height,scale);
+    ctx.font="600 12px system-ui";
     const labels=[];
     for (const [x,z,name] of atlas.cities) {
       const a=X(x),b=Y(z);
@@ -150,7 +221,9 @@ function liveMap(container) {
       const right=a+ctx.measureText(name).width+14;
       if (right>width || labels.some(([l,r,y])=>Math.abs(y-b)<24 && l<right && r>a)) continue;
       labels.push([a,right,b]);
-      ctx.fillStyle="#a9bfbd";
+      ctx.strokeStyle="#14161c";ctx.lineWidth=3.5;
+      ctx.strokeText(name,a+6,b+4);
+      ctx.fillStyle="#f1eee8";
       ctx.fillRect(a-1,b-1,3,3);
       ctx.fillText(name,a+6,b+4);
     }
@@ -197,7 +270,20 @@ function liveMap(container) {
       item.append(node("small",driver.onJob?"Delivering":"Free roaming","sub"));
       roster.append(item);
     }
-    if (!roster.childElementCount) roster.append(node("p",active.length?"No matching drivers.":"No drivers sharing on "+game.value+".","sub"));
+    const normalize=s=>s.toLowerCase().normalize("NFD").replace(/\p{M}/gu,"");
+    const query=normalize(search.value.trim());
+    if (query && atlas) for (const [x,z,name] of atlas.cities) {
+      if (!normalize(name).includes(query)) continue;
+      const city=button(name,()=>{
+        follow=null;
+        cx=x;cz=z;scale=Math.min(width,height)/5800;
+        refreshList();
+        draw();
+      });
+      city.append(node("small","City","sub"));
+      roster.append(city);
+    }
+    if (!roster.childElementCount) roster.append(node("p",query?"No matches.":"No drivers sharing on "+game.value+".","sub"));
     timeLabel();
   }
   function timeLabel() {
@@ -219,7 +305,7 @@ function liveMap(container) {
         return {...d,from,to,age:d.age+now-start};
       }).filter(d=>d.age<45000);
       if (!received && drivers.length) game.value=(drivers.find(d=>d.id===data.user.id)||drivers[0]).game;
-      if (!received) fit();
+      if (!received) void changeGame();
       received=now;
       failed=false;
     } catch { failed=true; }
@@ -260,11 +346,12 @@ function liveMap(container) {
   };
   canvas.onpointercancel=e=>{pointers.delete(e.pointerId);tap=null;};
   canvas.onwheel=e=>{e.preventDefault();zoom(e.deltaY<0?1.25:.8,e.offsetX,e.offsetY);};
-  game.onchange=fit;
+  game.onchange=changeGame;
   search.oninput=refreshList;
   const observer=new ResizeObserver(resize);
   observer.observe(stage);
   resize();
+  void changeGame();
   void poll();
   const timer=setInterval(()=>{
     if (!root.isConnected) {

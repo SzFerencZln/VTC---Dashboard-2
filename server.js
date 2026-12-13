@@ -216,6 +216,8 @@ async function body(req) {
 const staticFiles = new Map([
   ["/", ["public/index.html", "text/html"]],
   ["/legal", ["public/legal.html", "text/html"]],
+  ["/europe.roads", ["public/europe.roads", "application/octet-stream"]],
+  ["/usa.roads", ["public/usa.roads", "application/octet-stream"]],
   ["/road.jpg", ["public/road.jpg", "image/jpeg"]],
   ["/tracker-guide", ["tracker/README.md", "text/plain"]],
   ["/tracker.zip", ["public/tracker.zip", "application/zip"]],
