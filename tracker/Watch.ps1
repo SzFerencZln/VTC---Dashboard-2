@@ -21,6 +21,9 @@ try {
     $credential = New-Object Management.Automation.PSCredential('tracker',$protectedToken)
     $client.DefaultRequestHeaders.Authorization = [Net.Http.Headers.AuthenticationHeaderValue]::new('Bearer',$credential.GetNetworkCredential().Password)
     $endpoint = $config.dashboard.TrimEnd('/') + '/api/tracked'
+    $liveUrl = $config.dashboard.TrimEnd('/') + '/api/live'
+    $sharing = $liveTask = $null
+    $nextLive = [datetime]::MinValue
     $nextSend = [datetime]::MinValue
     $sending = $null
     $pluginStatus = $null
@@ -56,6 +59,33 @@ try {
                 if ($view) { $view.Dispose() }
                 if ($map) { $map.Dispose() }
             }
+        }
+        # Optional presence is independent of the delivery queue. Never replay a position.
+        try {
+            if ($liveTask -and $liveTask.IsCompleted) {
+                try {
+                    $liveResponse = $liveTask.GetAwaiter().GetResult()
+                    try {
+                        $null = $liveResponse.EnsureSuccessStatusCode()
+                        $sharing = $liveResponse.Content.ReadAsStringAsync().GetAwaiter().GetResult() | ConvertFrom-Json
+                        if (!$sharing.enabled) { $nextLive = [datetime]::UtcNow.AddSeconds(30) }
+                        elseif (!$sentPosition) { $nextLive = [datetime]::MinValue }
+                    } finally { $liveResponse.Dispose() }
+                } finally { $liveContent.Dispose(); $liveTask = $null }
+            }
+            if (!$frame -or $frame.Paused) { $sharing = $null }
+            if (!$liveTask -and [datetime]::UtcNow -ge $nextLive) {
+                $sample = Get-MapSample $frame $sharing
+                if ($null -ne $sample) {
+                    $sentPosition = $sample.ContainsKey('x')
+                    $liveContent = [Net.Http.StringContent]::new(($sample | ConvertTo-Json -Compress),[Text.Encoding]::UTF8,'application/json')
+                    $liveTask = $client.PostAsync($liveUrl,$liveContent)
+                    $nextLive = [datetime]::UtcNow.AddSeconds(10)
+                }
+            }
+        } catch {
+            $sharing = $null
+            $nextLive = [datetime]::UtcNow.AddSeconds(30)
         }
         $previous = $frame
         if ($state.freeMeters -and (!$frame -or $frame.OnJob -or $frame.Paused -or

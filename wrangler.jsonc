@@ -9,6 +9,8 @@
   "build": { "command": "node cloud-assets.js", "watch_dir": "public" },
   "assets": { "directory": "./dist/assets" },
   "rules": [{ "type": "Text", "globs": ["**/*.md"], "fallthrough": true }],
+  "durable_objects": { "bindings": [{"name":"FLEET","class_name":"FleetRoom"}] },
+  "migrations": [{"tag":"fleet-v1","new_sqlite_classes":["FleetRoom"]}],
   "d1_databases": [{
     "binding": "DB",
     "database_name": "norrfood-express",

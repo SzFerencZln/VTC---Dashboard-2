@@ -519,6 +519,7 @@ function manual(container) {
 function tracker(container) {
   const box = panel("Connect your tracker", "tracker-help"),
     steps = node("ol");
+  box.append(node("p","Tracker 7.0 / Live Map. To upgrade, finish your job and wait for uploads before pairing again. After installing, enable sharing in Settings > Live Map."));
   steps.append(
     node("li", "Close ETS2 and ATS, then download and open NorrFoodSetup.exe on your gaming PC."),
     node(
@@ -544,11 +545,12 @@ function tracker(container) {
       async () => {
         if (
           !confirm(
-            "Generate a new key? This replaces any previous tracker key for your account.",
+            "Generate a new key? This replaces the previous tracker key and turns off Live Map sharing.",
           )
         )
           return;
         const result = await request("token", {});
+        data.mapSettings={enabled:false,speed:false,cargo:false};
         const label = node("label", "Private pairing code"),
           key = node("input");
         key.id = "token-value";
@@ -1131,6 +1133,7 @@ function settingsLayout(root,panels) {
     ["factor","Two-factor authentication","M12 2 3 6v5q0 7 9 11 9-4 9-11V6Z M8 12l3 3 5-6"],
     ["email","Recovery email","M2 5h20v14H2z M2 6l10 7L22 6"],
     ["sessions","Active sessions","M2 3h20v14H2z M12 17v4 M7 21h10"],
+    ["map","Live Map","M3 5l6-3 6 3 6-3v17l-6 3-6-3-6 3z M9 2v17 M15 5v17"],
     ["tools","Your data","M12 2v13 M7 10l5 5 5-5 M3 15v6h18v-6"],
     ["requests","Privacy requests","M3 4h18v13H9l-6 5Z M8 9h8 M8 13h5"],
   ];
@@ -1149,7 +1152,7 @@ function settingsLayout(root,panels) {
     }
   }
   for (const [key,label,path] of sections) {
-    if (key === "password" || key === "tools")
+    if (key === "password" || key === "map")
       menu.append(node("span",key === "password" ? "Sign-in & security" : "Privacy","overline"));
     const control = node("button",label);
     control.type = "button";
@@ -1223,7 +1226,7 @@ function securityPanel(container) {
     const sessions = panel("Active sessions");
     restoreResetForm();
     const {tools,requests} = memberPrivacy(info.factor);
-    settingsLayout(root,{password,factor,email,sessions,tools,requests});
+    settingsLayout(root,{password,factor,email,sessions,map:mapPreferences(),tools,requests});
     factor.append(node("span",info.factor ? "Enabled" : "Off","overline"));
     if (info.factor) {
       factor.append(node("p","Sign-in requires your password and a fresh 6-digit authenticator code. Turning this off signs out every browser."));
@@ -1417,7 +1420,7 @@ function inboxPanel(container) {
 
 function render() {
   clearTimeout(deadlineTimer);
-  const pages = { Overview: overview, Leaderboard: standings, Drivers: driverDirectory, Convoys: convoyCalendar, "Log a job": manual, Tracker: tracker };
+  const pages = { Overview: overview, Leaderboard: standings, Drivers: driverDirectory, "Live Map": liveMap, Convoys: convoyCalendar, "Log a job": manual, Tracker: tracker };
   if (data.staff) pages[data.user.role === "admin" ? "Admin review" : "Driver applications"] = reviews;
   if (data.recruitment) pages.Recruitment = recruitment;
   if (data.staff && data.members) pages.Members = members;
@@ -1427,7 +1430,7 @@ function render() {
   const notifications=page==="Notifications";
   $("#inbox").setAttribute("aria-current",notifications ? "page":"false");
   if (!settings && !notifications && !pages[page]) page = "Overview";
-  $("#dashboard h1").textContent = notifications ? "Fleet inbox" : settings ? "Settings" : page==="Drivers" ? "Driver profiles" : "Dispatch board.";
+  $("#dashboard h1").textContent = page==="Live Map" ? "Live fleet map" : notifications ? "Fleet inbox" : settings ? "Settings" : page==="Drivers" ? "Driver profiles" : "Dispatch board.";
   $("#settings").setAttribute("aria-current", settings ? "page" : "false");
   restoreResetForm();
   const nav = $("#nav"),

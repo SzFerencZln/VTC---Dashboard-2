@@ -2,6 +2,8 @@
 
 Before installing, read https://norrfood-express.com/legal#tracker. The optional tracker runs at Windows sign-in. It sends delivery routes, cargo and distances, including free driving and single-player activity, to your paired dashboard. Offline uploads retry automatically. You can use manual job logging instead.
 
+Live Map (7.0): finish any job and wait for queued uploads before upgrading. Run the new installer with a fresh pairing code, then enable Settings > Live Map. Pairing resets sharing to off. While driving, the tracker checks for permission and sends game position, direction and job status about every 10 seconds when enabled. Speed and cargo are optional. No position history is queued. Pausing or quitting stops updates and markers expire after 45 seconds. Both single-player and multiplayer are included.
+
 1. Close ETS2 and ATS. On the Tracker tab click Download for Windows, then double-click NorrFoodSetup.exe.
 2. Click Create pairing code, then Copy pairing code. Paste it into the installer and click Install. The code is private and includes your dashboard address and key. Setup detects Steam games automatically. If detection fails, choose the game folder containing the bin directory.
 3. Start the game normally or through TruckersMP and accept the game's SDK prompt. The watcher starts at sign-in, detects the game automatically and reads revision-12 shared memory. It tracks ETS2 and ATS, including single-player: it does not certify multiplayer presence. Use one game at a time.

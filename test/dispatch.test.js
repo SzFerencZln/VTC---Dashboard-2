@@ -126,6 +126,38 @@ test("membership, manual review, telemetry retries and promotions", async (t) =>
   const { token } = await (await api("token", {}, driver)).json();
   assert.equal((await api("check-tracker", {}, "", token)).status, 200);
   assert.equal((await api("check-tracker", {}, "", "invalid")).status, 401);
+  const map=async()=> (await api("map",null,admin)).json();
+  const live=body=>api("live",body,"",token);
+  const prefs={enabled:true,speed:true,cargo:false};
+  assert.equal((await api("map",null)).status,401);
+  assert.equal((await api("live",{},driver)).status,401);
+  assert.equal((await live({})).status,200);
+  assert.equal((await (await live({})).json()).enabled,false);
+  assert.equal((await api("map-settings",prefs,driver)).status,200);
+  const {key}=await (await live({})).json();
+  const sample={key,game:"ETS2",x:-30120,z:5847,heading:.25,onJob:true,speed:83,cargo:"Private"};
+  assert.equal((await live({...sample,game:"unknown"})).status,400);
+  assert.equal((await live({...sample,x:null})).status,400);
+  assert.equal((await live(sample)).status,200);
+  const first=(await map()).drivers;
+  assert.equal(first.length,1);
+  assert.equal(first[0].name,"Hauler");
+  assert.equal(first[0].speed,83);
+  assert.equal(first[0].cargo,undefined);
+  assert.equal(first[0].key,undefined);
+  await live({...sample,x:-30000});
+  assert.equal((await map()).drivers[0].x,-30000);
+  await api("map-settings",{...prefs,enabled:false},driver);
+  assert.equal((await map()).drivers.length,0);
+  await api("map-settings",{...prefs,speed:false,cargo:true},driver);
+  const renewed=await (await live(sample)).json();
+  assert.equal((await map()).drivers.length,0);
+  await live({...sample,game:"ATS",key:renewed.key});
+  const updated=(await map()).drivers[0];
+  assert.equal(updated.speed,undefined);
+  assert.equal(updated.cargo,"Private");
+  assert.equal(updated.game,"ATS");
+  assert.equal((await dashboard(driver)).points,1000);
   const delivery = { ...job, event: "delivery-1" };
   assert.equal((await api("tracked", delivery, driver)).status, 401);
   for (let i = 0; i < 2; i++)
@@ -164,6 +196,8 @@ test("membership, manual review, telemetry retries and promotions", async (t) =>
   assert.equal(totals.weeklyJobs,0);
   await api("token", {}, driver);
   assert.equal((await api("tracked", delivery, "", token)).status, 401);
+  assert.equal((await map()).drivers.length,0);
+  assert.equal((await dashboard(driver)).mapSettings.enabled,false);
   await api("manual", job, driver);
   const [second] = (await dashboard(admin)).pendingJobs;
   await api(

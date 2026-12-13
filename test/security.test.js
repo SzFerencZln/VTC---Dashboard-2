@@ -357,3 +357,16 @@ test("Convoy changes alert signed-up drivers and notifications expire",async t=>
   await cleanup(run,Date.now()+31*86400000);
   assert.equal(get("SELECT count(*) n FROM notifications").n,0);
 });
+
+test("Live presence expires after 45 seconds and keeps only the last point",async t=>{
+  const {FleetPresence}=await import("../live.js");
+  const fleet=new FleetPresence();
+  t.mock.timers.enable({apis:["Date"],now:1000});
+  fleet.update(4,{x:1});
+  fleet.update(4,{x:2});
+  t.mock.timers.tick(44999);
+  assert.equal(fleet.list().length,1);
+  assert.equal(fleet.list()[0].x,2);
+  t.mock.timers.tick(1);
+  assert.deepEqual(fleet.list(),[]);
+});

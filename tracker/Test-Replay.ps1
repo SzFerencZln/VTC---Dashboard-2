@@ -14,6 +14,28 @@ $bytes[0] = 1
 [Text.Encoding]::UTF8.GetBytes('Linz').CopyTo($bytes,2748)
 [Text.Encoding]::UTF8.GetBytes('Kiel').CopyTo($bytes,3004)
 [BitConverter]::GetBytes([single]1000.4).CopyTo($bytes,1460)
+[BitConverter]::GetBytes([double]-31100).CopyTo($bytes,2200)
+[BitConverter]::GetBytes([double]-5500).CopyTo($bytes,2216)
+[BitConverter]::GetBytes([double]0.25).CopyTo($bytes,2224)
+[BitConverter]::GetBytes([single]20).CopyTo($bytes,948)
+$testFrame = Read-GameFrame $bytes
+Assert-Equal (Get-MapSample $testFrame $null).Count 0
+$sample = Get-MapSample $testFrame @{enabled=$true;key='test';speed=$true}
+Assert-Equal $sample.game 'ETS2'
+Assert-Equal $sample.x -31100
+Assert-Equal $sample.z -5500
+Assert-Equal $sample.heading 0.25
+Assert-Equal $sample.speed 72
+Assert-Equal $sample.ContainsKey('cargo') $false
+$testFrame.Game=2
+$testFrame.OnJob=$true
+$sample = Get-MapSample $testFrame @{enabled=$true;key='test';cargo=$true}
+Assert-Equal $sample.game 'ATS'
+Assert-Equal $sample.cargo 'Steel coils'
+Assert-Equal $sample.ContainsKey('speed') $false
+$testFrame.Paused=$true
+Assert-Equal (Get-MapSample $testFrame @{enabled=$true;key='test'}) $null
+Write-Host 'PASS: Live Map consent, ETS2, ATS, heading, speed and cargo.'
 function Step { $null = Update-Job $state (Read-GameFrame $bytes) 'ets2:1' }
 
 $bytes[4300] = 1

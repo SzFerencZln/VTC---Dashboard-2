@@ -1,4 +1,13 @@
 import { randomBytes, scryptSync } from "node:crypto";
+import { DurableObject } from "cloudflare:workers";
+import { FleetPresence } from "./live.js";
+
+export class FleetRoom extends DurableObject {
+  fleet=new FleetPresence();
+  update(id,point) { this.fleet.update(id,point); }
+  list() { return this.fleet.list(); }
+}
+
 import { dispatch } from "./api.js";
 import { cleanup } from "./privacy.js";
 import guide from "./tracker/README.md";
@@ -78,6 +87,7 @@ export default {
         get: (sql, ...args) => statement(sql, args).first(),
         all: async (sql, ...args) => (await statement(sql, args).all()).results,
         run: async (sql, ...args) => (await statement(sql, args).run()).meta,
+        fleet:["/api/live","/api/map"].includes(url.pathname) ? env.FLEET.getByName("dispatch") : undefined,
         route: request.method + " " + url.pathname,
         data,
         headers: Object.fromEntries(request.headers),

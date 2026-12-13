@@ -1,6 +1,7 @@
 import { randomBytes, createHash } from "node:crypto";
 import { security, deviceName } from "./security.js";
 import { privacy } from "./privacy.js";
+import { fleetMap,localFleet,preferences } from "./live.js";
 import { convoys } from "./convoys.js";
 const secret = () => randomBytes(32).toString("base64url");
 const hash = (value) => createHash("sha256").update(value).digest("hex");
@@ -44,6 +45,7 @@ export async function dispatch({
   factorKey,
   sendCode,
   background,
+  fleet=localFleet,
 }) {
   const auth = security({get,all,run,address,passwordHash,factorKey,sendCode,background,reply,data});
   if (route === "POST /api/reset") return auth.reset();
@@ -164,7 +166,8 @@ export async function dispatch({
   const cookie = /(?:^|;\s*)vtc=([\w-]+)/.exec(headers.cookie || "")?.[1] || "";
   const tracked =
     route === "POST /api/tracked" || route === "POST /api/check-tracker";
-  const user = tracked
+  const liveUpload=route==="POST /api/live";
+  const user = tracked || liveUpload
     ? await get(
         "SELECT * FROM users WHERE token=? AND status='approved'",
         hash(/^Bearer ([\w-]+)$/.exec(headers.authorization || "")?.[1] || ""),
@@ -177,6 +180,8 @@ export async function dispatch({
         Date.now(),
       );
   if (!user) fail(401, "Sign in required.");
+  if (liveUpload || route==="GET /api/map" || route==="POST /api/map-settings")
+    return fleetMap({route,user,get,all,run,reply,data,fail,secret,fleet});
   if (route === "POST /api/security") return auth.settings(user,hash(cookie));
   const unreadCount = async () => (await get(
     "SELECT count(*) AS total FROM notifications WHERE uid=? AND seen=0",user.id)).total;
@@ -579,6 +584,7 @@ export async function dispatch({
     );
     return reply({
       staff,
+      mapSettings:preferences(await get("SELECT map_key,map_speed,map_cargo FROM driver_profiles WHERE uid=?",user.id)),
       unread:await unreadCount(),
       sessionRemainingMs: Math.max(0, user.sessionExpires - Date.now()),
       user: { id: user.id, name: user.name, role: user.role },

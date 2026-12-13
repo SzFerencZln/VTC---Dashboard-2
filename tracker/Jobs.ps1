@@ -6,6 +6,10 @@ function Read-GameFrame([byte[]]$bytes) {
         [Text.Encoding]::UTF8.GetString($bytes,2300 + $index * 64,64).Split([char]0)[0]
     }
     [pscustomobject]@{
+        X = [BitConverter]::ToDouble($bytes,2200)
+        Z = [BitConverter]::ToDouble($bytes,2216)
+        Heading = [BitConverter]::ToDouble($bytes,2224)
+        Speed = [Math]::Abs([double][BitConverter]::ToSingle($bytes,948)) * 3.6
         OnJob = [bool]$bytes[4300]
         Paused = [bool]$bytes[4]
         Odometer = [BitConverter]::ToSingle($bytes,1056)
@@ -18,6 +22,16 @@ function Read-GameFrame([byte[]]$bytes) {
         Origin = Read-Name 11
         Destination = Read-Name 7
     }
+}
+
+function Get-MapSample($frame,$sharing) {
+    if (!$frame -or $frame.Paused -or $frame.Game -notin 1,2 -or (!$frame.X -and !$frame.Z)) { return }
+    if (!$sharing.enabled -or !$sharing.key) { return @{} }
+    $gameName = if ($frame.Game -eq 1) { 'ETS2' } else { 'ATS' }
+    $sample = @{ key=$sharing.key; game=$gameName; x=$frame.X; z=$frame.Z; heading=$frame.Heading; onJob=$frame.OnJob }
+    if ($sharing.speed) { $sample.speed = [Math]::Round($frame.Speed) }
+    if ($sharing.cargo -and $frame.OnJob) { $sample.cargo = $frame.Cargo }
+    return $sample
 }
 
 function Update-Distance($state,$frame,$previous) {

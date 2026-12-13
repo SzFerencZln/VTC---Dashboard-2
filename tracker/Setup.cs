@@ -27,7 +27,7 @@ class Setup : Form {
         FormBorderStyle = FormBorderStyle.FixedDialog;
         MaximizeBox = false;
         var title = new Label { Text = "Connect your tracker", Font = new Font("Segoe UI", 16, FontStyle.Bold) };
-        var help = new Label { Text = "Close your game and paste your private pairing code below.\n\nInstall adds a telemetry plugin and starts the tracker at Windows sign-in. It sends in-game routes, cargo and distance to your paired dashboard, including free driving and single-player sessions. Offline records retry automatically. For manual logging, close setup." };
+        var help = new Label { Text = "Close your game and paste your private pairing code below.\n\nInstall adds a telemetry plugin and starts the tracker at Windows sign-in. It sends in-game routes, cargo and distance to your paired dashboard, including free driving and single-player sessions. Live map sharing is optional in Settings. Offline jobs retry automatically." };
         var privacy = new LinkLabel { Text = "Tracker privacy and removal instructions" };
         privacy.LinkClicked += delegate {
             Process.Start(new ProcessStartInfo("https://norrfood-express.com/legal#tracker") { UseShellExecute = true });

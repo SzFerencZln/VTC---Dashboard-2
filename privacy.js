@@ -78,7 +78,7 @@ export async function privacy({user, data, auth, all, get, run, reply, audit, se
   const profile = await get(`SELECT name,email,role,status,assigned_rank,terms_version,terms_accepted_at,
     email_verified_at,factor IS NOT NULL AS two_factor_enabled,token IS NOT NULL AS tracker_paired
     FROM users WHERE id=?`,uid);
-  const driverProfile = await get("SELECT bio,truckersmp,avatar,since,exact_date FROM driver_profiles WHERE uid=?",uid);
+  const driverProfile = await get("SELECT bio,truckersmp,avatar,since,exact_date,map_key IS NOT NULL AS map_enabled,map_speed,map_cargo FROM driver_profiles WHERE uid=?",uid);
   const jobs = await all(`SELECT origin,destination,cargo,meters,evidence,source,status,
     logged_at*1000 AS recorded FROM jobs WHERE uid=? ORDER BY id`,uid);
   const applications = await all(`SELECT team,motivation,experience,availability,status,reason,allow_replies,waiting
