@@ -6,6 +6,7 @@ export async function cleanup(run, now = Date.now()) {
   for (const table of ["sessions","auth_codes","auth_limits"])
     await run("DELETE FROM " + table + " WHERE expires<=?", now);
   await run("DELETE FROM privacy_requests WHERE status='closed' AND updated<=?", now - 90*day);
+  await run("DELETE FROM notifications WHERE created<=?",now - 30*day);
   await run("DELETE FROM staff_activity WHERE recorded<=?", now - 90*day);
   const clear = "NOT EXISTS(SELECT 1 FROM privacy_requests p WHERE p.uid=users.id AND p.status!='closed')";
   await run(`UPDATE users SET status='erased' WHERE role='driver' AND status IN ('removed','rejected')
@@ -93,5 +94,6 @@ export async function privacy({user, data, auth, all, get, run, reply, audit, se
     WHERE s.uid=? ORDER BY c.departure`,uid);
   return reply({exportedAt:new Date(now).toISOString(),timestamps:"Unix milliseconds",
     profile,driverApplication:JSON.parse(user.driver_application || "null"),jobs,applications,messages,
+    notifications:await all("SELECT destination,message,created,seen FROM notifications WHERE uid=? ORDER BY id",uid),
     sessions,activity,convoys,driverProfile,privacyRequests:await mine()});
 }

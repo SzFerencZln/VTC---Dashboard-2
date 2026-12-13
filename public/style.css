@@ -759,3 +759,25 @@ nav [aria-current="page"] {
   .convoy-dialog { padding: 1rem; }
 }
 .application-dialog label[hidden] { display: none; }
+
+#account { flex-wrap: wrap; }
+#inbox[aria-current="page"] { color: var(--orange); border-color: var(--orange); }
+.unread-count {
+  background: var(--orange); color: #20150e; border-radius: 1rem;
+  padding: .1rem .42rem; margin-left: .45rem; font-size: .8rem; font-weight: 800;
+}
+.inbox-panel { grid-column: 1 / -1; }
+.inbox-panel .actions { margin: 1rem 0; }
+.inbox-row {
+  display: flex; flex-wrap: wrap; align-items: center; gap: .6rem;
+  padding: 1rem; border-top: 1px solid var(--line); border-left: 3px solid transparent;
+}
+.inbox-row > div { flex: 1 1 18rem; overflow-wrap: anywhere; min-width: 0; }
+.inbox-row strong, .inbox-row small { display: block; margin-top: .3rem; }
+.inbox-state { font-size: .75rem; text-transform: uppercase; letter-spacing: .08em; }
+.is-unread { background: #ff80000c; border-left-color: var(--orange); }
+.is-unread .inbox-state { color: var(--orange); }
+@media (max-width: 600px) {
+  #account .profile-link { flex-basis: 100%; text-align: left; }
+  #account button { font-size: .8rem; padding: .55rem; }
+}

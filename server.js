@@ -144,6 +144,10 @@ if (!get("SELECT 1 FROM sqlite_master WHERE type='table' AND name='driver_profil
   const migration = readFileSync(path.join(import.meta.dirname, "migrations/0008_driver_profiles.sql"), "utf8");
   db.exec("BEGIN;\n" + migration + "\nCOMMIT;");
 }
+if (!get("SELECT 1 FROM sqlite_master WHERE type='table' AND name='notifications'")) {
+  const migration = readFileSync(path.join(import.meta.dirname, "migrations/0009_notifications.sql"), "utf8");
+  db.exec("BEGIN;\n" + migration + "\nCOMMIT;");
+}
 function cleanExpiredData() {
   void cleanup(run).catch(error=>console.error("Privacy cleanup failed",error.message));
 }

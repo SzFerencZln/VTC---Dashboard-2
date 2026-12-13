@@ -178,6 +178,22 @@ export async function dispatch({
       );
   if (!user) fail(401, "Sign in required.");
   if (route === "POST /api/security") return auth.settings(user,hash(cookie));
+  const unreadCount = async () => (await get(
+    "SELECT count(*) AS total FROM notifications WHERE uid=? AND seen=0",user.id)).total;
+  if (route === "POST /api/notifications") {
+    const {action,id}=data;
+    if (action==="read" || action==="readAll") {
+      if (!Number.isSafeInteger(id) || id<1) fail(400,"Invalid notification.");
+      const condition=action==="read" ? "id=?" : "id<=?";
+      await run("UPDATE notifications SET seen=1 WHERE uid=? AND seen=0 AND "+condition,user.id,id);
+    } else if (action==="list") {
+      const before=data.before ?? Number.MAX_SAFE_INTEGER;
+      if (!Number.isSafeInteger(before) || before<1) fail(400,"Invalid page.");
+      const rows=await all("SELECT id,message,destination,created,seen FROM notifications WHERE uid=? AND id<? ORDER BY id DESC LIMIT 26",user.id,before);
+      return reply({items:rows.slice(0,25),more:rows.length>25,unread:await unreadCount()});
+    } else if (action!=="count") fail(400,"Invalid action.");
+    return reply({unread:await unreadCount()});
+  }
   if (route === "POST /api/profile") {
     const {id,action} = data;
     if (!Number.isSafeInteger(id)) fail(400,"Choose a driver.");
@@ -563,6 +579,7 @@ export async function dispatch({
     );
     return reply({
       staff,
+      unread:await unreadCount(),
       sessionRemainingMs: Math.max(0, user.sessionExpires - Date.now()),
       user: { id: user.id, name: user.name, role: user.role },
       points,

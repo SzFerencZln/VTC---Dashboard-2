@@ -312,3 +312,48 @@ test("Only approved members see profiles and only the owner can edit",async t=>{
   assert.equal((await api("privacy",{action:"erase",password,confirmation:"DELETE"},member)).status,200);
   assert.ok(!get("SELECT uid FROM driver_profiles WHERE uid=2"));
 });
+
+test("Inbox isolates users, protects recruitment messages and preserves new unread events",async t=>{
+  const {api,run,get}=fixture(t);
+  const admin=(await api("login",login)).session;
+  run("INSERT INTO users(name,password,role,status) SELECT 'Driver',password,'driver','approved' FROM users WHERE id=1");
+  run("INSERT INTO users(name,password,role,status) SELECT 'Reviewer',password,'driver','approved' FROM users WHERE id=1");
+  const driver=(await api("login",{name:"Driver",password})).session;
+  const inbox=async (session,action="list",id)=> (await api("notifications",{action,id},session)).body;
+  assert.equal((await api("notifications",{action:"list"})).status,401);
+  run("INSERT INTO applications(team,uid,status) VALUES('HR',3,'accepted')");
+  const hrCount=()=>get("SELECT count(*) n FROM notifications WHERE uid=3").n;
+  const initial=hrCount();
+  run("INSERT INTO applications(team,uid,hr_visible) VALUES('HR',2,0)");
+  assert.equal(hrCount(),initial);
+  run("INSERT INTO applications(team,uid,hr_visible) VALUES('ET',2,1)");
+  assert.equal(hrCount(),initial+1);
+  run("INSERT INTO recruitment_messages(team,applicant,sender,message,sent) VALUES('ET',2,1,'private words',?)",Date.now());
+  const first=await inbox(driver);
+  assert.equal(first.unread,1);
+  assert.equal(first.items[0].destination,"Recruitment");
+  assert.ok(!JSON.stringify(first).includes("private words"));
+  await inbox(admin,"read",first.items[0].id);
+  assert.equal((await inbox(driver)).unread,1);
+  run("INSERT INTO jobs(uid,source,status,meters) VALUES(2,'manual','pending',1200000)");
+  assert.equal((await inbox(admin)).items[0].destination,"Admin review");
+  run("UPDATE jobs SET status='approved' WHERE uid=2");
+  assert.equal((await inbox(driver,"readAll",first.items[0].id)).unread,1);
+  const latest=(await inbox(driver)).items[0];
+  assert.match(latest.message,/approved/);
+  assert.equal((await inbox(driver,"read",latest.id)).unread,0);
+  run("UPDATE users SET status='removed' WHERE id=2");
+  assert.equal(get("SELECT count(*) n FROM notifications WHERE uid=2").n,0);
+});
+
+test("Convoy changes alert signed-up drivers and notifications expire",async t=>{
+  const {run,get}=fixture(t);
+  run("INSERT INTO users(name,password,role,status) SELECT 'Driver',password,'driver','approved' FROM users WHERE id=1");
+  run("INSERT INTO convoys(title,game,server,origin,destination,notes,meeting,departure) VALUES('Test','ETS2','Sim','A','B','',1,2)");
+  run("INSERT INTO convoy_signups(convoy,uid,joined) VALUES(1,2,1)");
+  run("UPDATE convoys SET cancelled=1,revision=revision+1");
+  assert.equal(get("SELECT count(*) n FROM notifications WHERE uid=1").n,1);
+  assert.equal(get("SELECT count(*) n FROM notifications WHERE uid=2").n,2);
+  await cleanup(run,Date.now()+31*86400000);
+  assert.equal(get("SELECT count(*) n FROM notifications").n,0);
+});

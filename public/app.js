@@ -252,14 +252,25 @@ async function refresh() {
     $("#dashboard h1").focus();
   });
   settings.id = "settings";
+  const inbox=button("Notifications",()=>{
+    page="Notifications";
+    render();
+    $("#dashboard h1").focus();
+  });
+  inbox.id="inbox";
+  const badge=node("span",undefined,"unread-count");
+  badge.id="unread";
+  inbox.append(badge);
   $("#account").replaceChildren(
     profileLink(data.user.id,data.user.name),
+    inbox,
     settings,
     button("Sign out", async () => {
       await request("logout", {});
       showAuth();
     }),
   );
+  updateInboxCount(data.unread);
   render();
 }
 $("#refresh").onclick = () => perform($("#refresh"), refresh);
@@ -1316,6 +1327,94 @@ function securityPanel(container) {
   }
   void load().catch(error => {root.textContent = error.message;});
 }
+function updateInboxCount(count) {
+  data.unread=count;
+  const badge=$("#unread");
+  badge.hidden=!count;
+  badge.textContent=count>99 ? "99+" : String(count);
+  $("#inbox").setAttribute("aria-label", "Notifications, "+count+" unread");
+}
+
+async function checkInbox() {
+  if (!data || document.hidden) return;
+  const account=data, previous=data.unread;
+  try {
+    const {unread}=await request("notifications",{action:"count"});
+    if (account===data && previous===data.unread && previous!==unread) {
+      updateInboxCount(unread);
+      const hint=$("#inbox-update");
+      if (hint) hint.textContent="Your inbox changed. Refresh to see the latest updates.";
+    }
+  } catch { /* Retry on the next check. */ }
+}
+setInterval(checkInbox,60000);
+document.addEventListener("visibilitychange",checkInbox);
+
+function inboxPanel(container) {
+  const box=panel("Notifications","inbox-panel");
+  const controls=node("div",undefined,"actions");
+  const list=node("div");
+  const hint=node("div",undefined,"sub");
+  hint.id="inbox-update";
+  hint.setAttribute("role","status");
+  box.append(controls,hint,list);
+  container.append(box);
+  let newest,version=0;
+  async function load(before) {
+    const current=++version;
+    const {items,more,unread}=await request("notifications",{action:"list",before});
+    if (!box.isConnected || version!==current) return;
+    updateInboxCount(unread);
+    if (!before) {
+      hint.textContent="";
+      newest=items[0]?.id;
+      list.replaceChildren();
+      if (!items.length) list.append(node("p","No notifications yet. Updates from your fleet will appear here."));
+    }
+    controls.replaceChildren(button("Refresh inbox",()=>load()));
+    if (newest && unread) controls.append(button("Mark all as read",async()=>{
+      await request("notifications",{action:"readAll",id:newest});
+      if (box.isConnected) await load();
+    }));
+    list.querySelector(".older")?.remove();
+    for (const item of items) {
+      const row=node("article",undefined,"inbox-row");
+      const summary=node("div");
+      const label=node("span",item.seen?"Read":"Unread","inbox-state");
+      summary.append(label,node("strong",item.message),
+        node("small",item.destination+" / "+new Date(item.created).toLocaleString(),"sub"));
+      async function mark() {
+        if (item.seen) return;
+        const result=await request("notifications",{action:"read",id:item.id});
+        if (!row.isConnected) return;
+        updateInboxCount(result.unread);
+        item.seen=1;
+        label.textContent="Read";
+        row.classList.remove("is-unread");
+        read.remove();
+        if (!result.unread) controls.children[1]?.remove();
+      }
+      const read=button("Mark as read",mark);
+      row.append(summary,button("Open",async()=>{
+        await mark();
+        if (!row.isConnected) return;
+        page=item.destination;
+        await refresh();
+        $("#dashboard h1").focus();
+      }));
+      if (!item.seen) {
+        row.classList.add("is-unread");
+        row.append(read);
+      }
+      list.append(row);
+    }
+    if (more) list.append(button("Load older",()=>load(items.at(-1).id),"older"));
+  }
+  load().catch(error=>{
+    if (box.isConnected) controls.replaceChildren(node("p",error.message),button("Retry",()=>load()));
+  });
+}
+
 function render() {
   clearTimeout(deadlineTimer);
   const pages = { Overview: overview, Leaderboard: standings, Drivers: driverDirectory, Convoys: convoyCalendar, "Log a job": manual, Tracker: tracker };
@@ -1325,8 +1424,10 @@ function render() {
   if (data.user.role === "admin") pages["Fleet jobs"] = fleetJobs;
   if (data.user.role === "admin") pages["Privacy & activity"] = adminPrivacy;
   const settings = page === "Settings";
-  if (!settings && !pages[page]) page = "Overview";
-  $("#dashboard h1").textContent = settings ? "Settings" : page==="Drivers" ? "Driver profiles" : "Dispatch board.";
+  const notifications=page==="Notifications";
+  $("#inbox").setAttribute("aria-current",notifications ? "page":"false");
+  if (!settings && !notifications && !pages[page]) page = "Overview";
+  $("#dashboard h1").textContent = notifications ? "Fleet inbox" : settings ? "Settings" : page==="Drivers" ? "Driver profiles" : "Dispatch board.";
   $("#settings").setAttribute("aria-current", settings ? "page" : "false");
   restoreResetForm();
   const nav = $("#nav"),
@@ -1343,6 +1444,7 @@ function render() {
     nav.append(link);
   }
   if (settings) securityPanel(container);
+  else if (notifications) inboxPanel(container);
   else pages[page](container);
 }
 refresh().catch((error) => {
