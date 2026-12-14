@@ -44,3 +44,9 @@ To share with other drivers, run the server on an always-on host behind an HTTPS
 The tracker uses game telemetry, not a TruckersMP server attestation. Approval and retry protection prevent unreviewed manual entries and duplicate uploads; neither proves that a modified client is honest.
 
 Run `npm test` to check registration, authorization, approvals, points, rank changes, token rotation, and delivery retry handling.
+
+## Public form protection
+
+The Cloudflare Worker uses a managed Turnstile widget for norrfood-express.com. Store TURNSTILE_SECRET as a Worker secret. The matching public site key is in public/app.js. Keep the two in sync. The standalone Node server is for local use and applies rate limits without Turnstile or pre-registration email checks.
+
+New registrations and driver applications require a Gmail code before staff review. The code expires after 15 minutes. Each form allows three submissions per IP per hour, with a shared cap of three signup codes per Gmail mailbox per hour. Existing accounts keep their email verification state. Login challenges start after two failures. Five failed attempts block further attempts for the remainder of the 15-minute window. Recovery and verification emails are each limited to three requests per mailbox per hour. Admins can view seven days of aggregate counts under Reviews. Keep interactive browser challenges off the tracker API routes.

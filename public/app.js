@@ -72,6 +72,77 @@ async function perform(control, action) {
     control.disabled = false;
   }
 }
+function signupVerification(email) {
+  return new Promise((resolve,reject)=>{
+    const dialog=node("dialog",undefined,"bot-check"),form=node("form");
+    const input=node("input"),submit=node("button","Verify and submit","primary");
+    dialog.setAttribute("aria-label","Verify your Gmail address");
+    input.autocomplete="one-time-code";
+    input.required=true;
+    input.pattern="[a-fA-F0-9]{32}";
+    input.oninput=()=>{input.value=input.value.trim();};
+    const label=node("label","One-time code");
+    label.append(input);
+    form.append(node("h2","Check your Gmail"),node("p","Paste the code sent to "+email+
+      " within 15 minutes. Check spam if needed. Staff approval is still required."),label,submit,
+      button("Cancel",()=>dialog.close()));
+    form.onsubmit=event=>{
+      event.preventDefault();
+      dialog.close(input.value.toLowerCase());
+    };
+    dialog.onclose=()=>{
+      dialog.remove();
+      if (dialog.returnValue) resolve(dialog.returnValue);
+      else reject(new Error("Verification cancelled. No application was submitted."));
+    };
+    dialog.append(form);
+    document.body.append(dialog);
+    dialog.showModal();
+  });
+}
+function securityCheck(action) {
+  return new Promise((resolve,reject)=>{
+    const dialog=node("dialog",undefined,"bot-check"), target=node("div");
+    const title=node("h2","Security check");
+    dialog.setAttribute("aria-label",title.textContent);
+    let widget,script,done=false;
+    function finish(token,message) {
+      if (done) return;
+      done=true;
+      clearTimeout(timer);
+      if (widget!==undefined) window.turnstile.remove(widget);
+      script?.remove();
+      dialog.close();
+      dialog.remove();
+      if (token) resolve(token);
+      else reject(new Error(message || "Security check unavailable. Allow challenges.cloudflare.com and retry."));
+    }
+    const timer=setTimeout(()=>finish(null,"Security check timed out. Please try again."),120000);
+    const cancel=()=>finish(null,"Security check cancelled.");
+    dialog.oncancel=cancel;
+    dialog.append(title,node("p","Please wait while Cloudflare checks your browser."),target,button("Cancel",cancel));
+    document.body.append(dialog);
+    dialog.showModal();
+    function render() {
+      if (done) return;
+      try {
+        widget=window.turnstile.render(target,{
+          sitekey:"0x4AAAAAAGvfzCaz22ngD5i2",action,theme:"dark",size:"flexible",
+          callback:token=>finish(token),"error-callback":()=>finish(),
+          "expired-callback":()=>finish(null,"Security check expired. Please retry.")
+        });
+      } catch { finish(); }
+    }
+    if (window.turnstile) render();
+    else {
+      script=document.createElement("script");
+      script.src="https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit";
+      script.onload=render;
+      script.onerror=()=>finish();
+      document.head.append(script);
+    }
+  });
+}
 async function request(path, body) {
   const options =
     body === undefined
@@ -89,6 +160,10 @@ async function request(path, body) {
     throw new Error("Cannot reach the dashboard server. Once it is back online, refresh to check the latest job status before retrying.");
   }
   const answer = await response.json();
+  if (response.status===428 && body && !body.turnstile &&
+      ["login","register","driver-application","reset"].includes(path)) {
+    return request(path,{...body,turnstile:await securityCheck(path)});
+  }
   if (!response.ok) {
     if (response.status === 401 && data) showAuth();
     const error = new Error(
@@ -229,7 +304,12 @@ $("#auth-form").onsubmit = (event) => {
   perform($("#auth-submit"), async () => {
     const fields = Object.fromEntries(new FormData(form));
     if (!registering) fields.stayLoggedIn = form.elements.stayLoggedIn.checked;
-    const result = await request(mode, fields);
+    const path=mode;
+    let result = await request(path, fields);
+    if (result.verifySignup) {
+      fields.signupCode=await signupVerification(fields.email);
+      result=await request(path,fields);
+    }
     if (result.requiresCode) {
       $("#login-factor").hidden = false;
       form.elements.code.disabled = false;
@@ -637,6 +717,22 @@ function reviews(container) {
     columns.append(box);
   }
   container.append(columns);
+  if (data.protection) {
+    const box=panel("Sign-in & bot protection");
+    box.append(node("p",data.protection.managed ? "Cloudflare Turnstile and rate limits enabled" : "Local rate limits enabled"));
+    const totals=new Map(data.protection.counts.map(row=>[row.bucket,row.attempts]));
+    const history=node("details");
+    history.append(node("summary","Previous six days (UTC)"));
+    for (let i=0;i<7;i++) {
+      const day=data.today-i;
+      const count=kind=>number(totals.get("daily:"+day+":"+kind)||0);
+      const label=i ? new Date(day*86400000).toISOString().slice(0,10) : "Today (UTC)";
+      (i ? history : box).append(node("p",label+" · "+count("failed")+" failed passwords · "+
+        count("verification")+" rejected checks · "+count("limited")+" rate-limited requests"));
+    }
+    box.append(history,node("small","Counts include genuine mistakes and retries.","sub"));
+    container.append(box);
+  }
 }
 let fleetPage = 1, fleetSize = 25;
 function fleetJobs(container) {

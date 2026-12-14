@@ -39,7 +39,44 @@ function step(secret, code) {
   return Math.floor(now / 30000) + delta;
 }
 
-export function security({get, all, run, passwordHash, address, factorKey, sendCode, background, reply, data}) {
+export function gmailKey(email) {
+  return email.toLowerCase().split(/[+@]/)[0].replaceAll(".","");
+}
+export const mailboxSQL = "replace(substr(lower(email),1,instr(replace(email,'+','@'),'@')-1),'.','')";
+
+export async function verifyTurnstile(secret, hostname, token, action, address, send=fetch) {
+  if (!secret) fail(503,"Verification is unavailable. Please contact the operator.");
+  if (typeof token !== "string" || !token || token.length>2048) return false;
+  try {
+    const body = new URLSearchParams({secret,response:token});
+    if (address) body.set("remoteip",address);
+    const res = await send("https://challenges.cloudflare.com/turnstile/v0/siteverify",
+      {method:"POST",body,signal:AbortSignal.timeout(8000)});
+    if (!res.ok) throw new Error();
+    const result = await res.json();
+    return result.success===true && result.hostname===hostname && result.action===action;
+  } catch { fail(503,"Verification unavailable. Please try again later."); }
+}
+
+export function security({get, all, run, passwordHash, address, factorKey, sendCode, background, reply, data, verifyHuman}) {
+  async function record(kind) {
+    const day = Math.floor(Date.now()/86400000);
+    await run("INSERT INTO auth_limits VALUES(?,1,?) ON CONFLICT(bucket) DO UPDATE SET attempts=attempts+1",
+      "daily:"+day+":"+kind,(day+7)*86400000);
+  }
+  async function challenge(action) {
+    if (!verifyHuman) return;
+    if (!data.turnstile) fail(428,"Complete the security check and try again.");
+    if (!await verifyHuman(data.turnstile,action)) {
+      await record("verification");
+      fail(403,"Security check failed or expired. Please try again.");
+    }
+  }
+  async function loginCheck(identity) {
+    const previous = await get("SELECT attempts FROM auth_limits WHERE bucket=? AND expires>?",digest("login:"+identity),Date.now());
+    if (previous?.attempts>=2) await challenge("login");
+    return limit("login",identity,5,15*minute);
+  }
   async function limit(scope, identity, max, duration = minute) {
     const now = Date.now();
     const bucket = digest(scope + ":" + identity);
@@ -47,7 +84,10 @@ export function security({get, all, run, passwordHash, address, factorKey, sendC
     await run("DELETE FROM auth_codes WHERE expires<=?", now);
     const row = await get(`INSERT INTO auth_limits VALUES(?,1,?)
       ON CONFLICT(bucket) DO UPDATE SET attempts=attempts+1 RETURNING attempts`, bucket, now + duration);
-    if (row.attempts > max) fail(429,"Too many attempts. Please wait and try again later.");
+    if (row.attempts > max) {
+      await record("limited");
+      fail(429,"Too many attempts. Please wait and try again later.");
+    }
     return bucket;
   }
   async function passwordMatches(user, password) {
@@ -94,7 +134,10 @@ export function security({get, all, run, passwordHash, address, factorKey, sendC
     if (!sendCode) fail(503,"Email recovery is unavailable. Contact the operator for help.");
     const email = String(data.email || "").trim().toLowerCase();
     if (!gmail.test(email) || email.length>254) fail(400,"Enter a Gmail address.");
-    await limit("reset",email,8,15*minute);
+    if (data.code === undefined) {
+      await challenge("reset");
+      await limit("reset-mail",gmailKey(email),3,60*minute);
+    } else await limit("reset",email,8,15*minute);
     const user = await get("SELECT * FROM users WHERE email=? AND email_verified_at IS NOT NULL AND status='approved'",email);
     if (data.code === undefined) {
       if (user) {
@@ -163,6 +206,7 @@ export function security({get, all, run, passwordHash, address, factorKey, sendC
       const email = user.email || String(data.email || "").trim().toLowerCase();
       if (!gmail.test(email) || email.length>254) fail(400,"Enter a Gmail address.");
       if (data.code === undefined) {
+        await limit("verify-mail",gmailKey(email),3,60*minute);
         await issue(user,"verify",email);
         return reply({ok:true});
       }
@@ -176,5 +220,5 @@ export function security({get, all, run, passwordHash, address, factorKey, sendC
     if (!result.changes) fail(409,"Settings changed or code already used. Refresh and retry.");
     return reply({ok:true});
   }
-  return {limit,passwordMatches,loginFactor,settings,reset};
+  return {limit,passwordMatches,loginFactor,settings,reset,challenge,loginCheck,record};
 }

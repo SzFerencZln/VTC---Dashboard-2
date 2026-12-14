@@ -11,7 +11,7 @@ const password = "temporary-test-password";
 const email = "testdriver@gmail.com";
 const login = {name:"admin",password};
 
-function fixture(t) {
+function fixture(t,verifyHuman) {
   const db = new DatabaseSync(":memory:");
   t.after(()=>db.close());
   for (const file of readdirSync("migrations").filter(f=>f.endsWith(".sql")).sort())
@@ -27,7 +27,7 @@ function fixture(t) {
   async function api(path,data,cookie="",address="test") {
     let session;
     try {
-      return await dispatch({data,route:"POST /api/"+path,run,get,all,address,passwordHash,factorKey,
+      return await dispatch({verifyHuman,deliverConfirmations:()=>{},data,route:"POST /api/"+path,run,get,all,address,passwordHash,factorKey,
         headers:{cookie,"user-agent":"Chrome Windows"},secure:true,
         setHeader:(_,value)=>{session=value.split(";")[0];},
         sendCode:async(to,subject,text)=>inbox.push({to,subject,code:text.match(/[a-f0-9]{32}/)[0]}),
@@ -209,7 +209,7 @@ test("verified recovery email, expiring single-use resets and legacy admin sign-
 
 test("failed login limit persists across addresses",async t=>{
   const {api}=fixture(t);
-  for(let i=0;i<10;i++)
+  for(let i=0;i<5;i++)
     assert.equal((await api("login",{...login,password:"bad"},"","test-"+i)).status,401);
   assert.equal((await api("login",login)).status,429);
 });
@@ -408,4 +408,40 @@ test("Convoy pins require event permission and labels respect consent and timing
   run("UPDATE driver_profiles SET map_key='sample' WHERE uid=2");
   run("UPDATE convoys SET meeting=?,departure=? WHERE id=?",now-8*3600000,now-7*3600000,id);
   assert.equal((await label()).status,409);
+});
+
+test("managed checks gate public forms, login retries and reset sends",async t=>{
+  const {api,get,inbox}=fixture(t,(token,action)=>token===action);
+  for (const route of ["driver-application","register","reset"]) {
+    assert.equal((await api(route,{email,password})).status,428);
+    assert.equal((await api(route,{email,password,turnstile:"wrong"})).status,403);
+  }
+  for(let i=0;i<2;i++) assert.equal((await api("login",{...login,password:"bad"})).status,401);
+  assert.equal((await api("login",login)).status,428);
+  assert.ok((await api("login",{...login,turnstile:"login"})).session);
+  assert.equal(get("SELECT attempts FROM auth_limits WHERE bucket LIKE 'daily:%:failed'").attempts,2);
+  const fields={name:"Driver",email,password,termsVersion:"2026-12-12",turnstile:"register"};
+  assert.equal((await api("register",fields)).status,202);
+  assert.equal(get("SELECT id FROM users WHERE email=?",email),undefined);
+  const signupCode=inbox.pop().code;
+  assert.equal((await api("register",{...fields,email:"another@gmail.com",signupCode})).status,400);
+  assert.equal((await api("register",{...fields,signupCode})).status,201);
+  assert.equal((await api("register",{...fields,signupCode})).status,400);
+  const driver=get("SELECT * FROM users WHERE email=?",email);
+  assert.ok(driver.email_verified_at);
+  assert.equal(driver.status,"pending");
+  assert.equal((await api("register",{...fields,name:"Alias",email:"test.driver+other@gmail.com"})).status,409);
+  assert.equal((await api("register",fields)).status,409);
+  assert.equal((await api("register",fields)).status,429);
+  for(let i=0;i<4;i++)assert.equal((await api("reset",{email,turnstile:"reset"})).status,i<3?200:429);
+});
+
+test("Turnstile requires matching hostname, action and success",async ()=>{
+  const {verifyTurnstile}=await import("../security.js");
+  const check=result=>verifyTurnstile("test","example.org","token","register","",async()=>Response.json(result));
+  const ok={success:true,hostname:"example.org",action:"register"};
+  assert.equal(await check(ok),true);
+  for(const change of [{success:false},{hostname:"wrong"},{action:"login"}])
+    assert.equal(await check({...ok,...change}),false);
+  await assert.rejects(verifyTurnstile("","example.org","token","register"),{status:503});
 });

@@ -1,5 +1,5 @@
 import { randomBytes, createHash } from "node:crypto";
-import { security, deviceName } from "./security.js";
+import { security, deviceName, gmailKey, mailboxSQL } from "./security.js";
 import { privacy } from "./privacy.js";
 import { fleetMap,localFleet,preferences } from "./live.js";
 import { convoys } from "./convoys.js";
@@ -46,8 +46,9 @@ export async function dispatch({
   sendCode,
   background,
   fleet=localFleet,
+  verifyHuman,
 }) {
-  const auth = security({get,all,run,address,passwordHash,factorKey,sendCode,background,reply,data});
+  const auth = security({get,all,run,address,passwordHash,factorKey,sendCode,background,reply,data,verifyHuman});
   if (route === "POST /api/reset") return auth.reset();
   async function openings(uid) {
     const [settings, own, applicants] = await Promise.all([
@@ -95,6 +96,9 @@ export async function dispatch({
     const now = Date.now();
     await auth.limit("auth-ip",address,30);
     if (applying || route === "POST /api/register") {
+      const action = applying ? "driver-application" : "register";
+      const confirming = Boolean(verifyHuman && data.signupCode);
+      if (!confirming) await auth.challenge(action);
       if (data.termsVersion !== "2026-12-12")
         fail(400, "Please refresh and accept the current Terms of Service before submitting.");
       const application = applying ? JSON.stringify({
@@ -110,22 +114,46 @@ export async function dispatch({
         fail(400, "Enter a valid @gmail.com address.");
       if (name.includes("@"))
         fail(400, "Choose a public driver name without @.");
-      if (
-        await get("SELECT id FROM users WHERE email=? OR name=?", email, email)
-      )
-        fail(409, "Email unavailable.");
       if (password.length < 8) fail(400, "Use at least 8 characters.");
+      if (confirming) {
+        const code = String(data.signupCode).trim();
+        const consumed = await run("DELETE FROM auth_codes WHERE uid IS NULL AND purpose='signup' AND digest=? AND expires>?",
+          hash(action+":"+email+":"+code),now);
+        if (!consumed.changes) fail(400,"Invalid or expired email code. Request a new code.");
+      } else await auth.limit(action,address,3,3600000);
+      if (await get(`SELECT id FROM users WHERE ${mailboxSQL}=? OR name=?`,gmailKey(email),email))
+        fail(409, "Email unavailable.");
       if (await get("SELECT id FROM users WHERE name=?", name))
         fail(409, "Name unavailable.");
-      await run(
-        "INSERT INTO users(name,email,password,role,status,driver_application,terms_version,terms_accepted_at) VALUES(?,?,?,'driver','pending',?,?,?)",
+      if (verifyHuman && !confirming) {
+        if (!sendCode) fail(503,"Registration email unavailable. Contact the operator.");
+        await auth.limit("signup-mail",gmailKey(email),3,3600000);
+        const code=randomBytes(16).toString("hex");
+        const digest=hash(action+":"+email+":"+code);
+        await run("INSERT INTO auth_codes(uid,purpose,digest,expires) VALUES(NULL,'signup',?,?)",digest,now+900000);
+        try {
+          await sendCode(email,"NorrFood Express | Verify your registration",
+            "Enter this one-time code on the NorrFood Express website within 15 minutes:\n\n"+code+
+            "\n\nNever share it. If you did not request it, ignore this email.");
+        } catch {
+          await run("DELETE FROM auth_codes WHERE purpose='signup' AND digest=?",digest);
+          fail(503,"Could not send your verification code. Please try again later.");
+        }
+        return reply({verifySignup:true},202);
+      }
+      const inserted = await run(
+        `INSERT INTO users(name,email,password,role,status,driver_application,terms_version,terms_accepted_at,email_verified_at)
+         SELECT ?,?,?,'driver','pending',?,?,?,? WHERE NOT EXISTS(SELECT 1 FROM users WHERE ${mailboxSQL}=?)`,
         name,
         email,
         await passwordHash(password),
         application,
         data.termsVersion,
         now,
+        confirming ? now : null,
+        gmailKey(email),
       );
+      if (!inserted.changes) fail(409,"Email unavailable.");
       void deliverConfirmations();
       return reply({ status: "pending", mailConfigured: Boolean(smtp) }, 201);
     }
@@ -135,11 +163,16 @@ export async function dispatch({
       login,
       login,
     );
-    const bucket = await auth.limit("login",u ? "id:"+u.id : "name:"+login.toLowerCase(),10,5*60000);
-    if (!await auth.passwordMatches(u,password))
+    const bucket = await auth.loginCheck(u ? "id:"+u.id : "name:"+login.toLowerCase());
+    if (!await auth.passwordMatches(u,password)) {
+      await auth.record("failed");
       fail(401, "Incorrect Gmail address, legacy username or password.");
+    }
     if (u.status !== "approved") fail(403, "Registration " + u.status + ".");
-    if (u.factor && !data.code) return reply({requiresCode:true});
+    if (u.factor && !data.code) {
+      await run("UPDATE auth_limits SET attempts=attempts-1 WHERE bucket=? AND attempts>0",bucket);
+      return reply({requiresCode:true});
+    }
     await auth.loginFactor(u);
     const token = secret();
     const lifetimeSeconds = 7 * 24 * 60 * 60;
@@ -613,6 +646,10 @@ export async function dispatch({
           FROM users WHERE status NOT IN ('removed','erased') ORDER BY name`, Number(admin))
         : [],
       mailConfigured: admin && Boolean(smtp),
+      protection: admin ? {
+        managed: Boolean(verifyHuman),
+        counts: await all("SELECT bucket,attempts FROM auth_limits WHERE bucket LIKE 'daily:%' AND expires>?",Date.now())
+      } : undefined,
       ranks: ranks.map(([, name]) => name),
       recruitment: await openings(user.id),
       jobs,

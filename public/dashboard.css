@@ -308,3 +308,9 @@ body:has(#mobile-nav[open]) { overflow:hidden; }
   .portal .map-layout { grid-template-columns:minmax(0,1fr) 12rem; }
   .portal .chart-head { gap:4px; }
 }
+
+.bot-check { box-sizing:border-box; width:min(390px,96vw); padding:20px; border:1px solid #44474d; border-radius:16px; background:#191c21; color:#fff; }
+.bot-check::backdrop { background:#08090bc9; }
+.bot-check h2 { margin:0; font-size:1.25rem; }
+.bot-check p { color:#bfc5cf; }
+.bot-check button { margin-top:16px; }

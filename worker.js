@@ -9,6 +9,7 @@ export class FleetRoom extends DurableObject {
 }
 
 import { dispatch } from "./api.js";
+import { verifyTurnstile } from "./security.js";
 import { cleanup } from "./privacy.js";
 import guide from "./tracker/README.md";
 
@@ -84,6 +85,7 @@ export default {
       }
       const statement = (sql, args) => env.DB.prepare(sql).bind(...args);
       return await dispatch({
+        verifyHuman: (token,action) => verifyTurnstile(env.TURNSTILE_SECRET,url.hostname,token,action,request.headers.get("CF-Connecting-IP")),
         get: (sql, ...args) => statement(sql, args).first(),
         all: async (sql, ...args) => (await statement(sql, args).all()).results,
         run: async (sql, ...args) => (await statement(sql, args).run()).meta,
