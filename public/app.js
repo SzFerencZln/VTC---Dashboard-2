@@ -33,7 +33,7 @@ function setupCookieNotice() {
 setupCookieNotice();
 setupPortal();
 const number = (value) =>
-  Number(value).toLocaleString(undefined, { maximumFractionDigits: 3 });
+  Math.ceil(value).toLocaleString();
 let data,
   page = "Overview",
   mode = "login";
