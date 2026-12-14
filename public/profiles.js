@@ -88,7 +88,7 @@ function driverDirectory(container) {
     table.append(headings);
     const km = meters => number(meters/1000)+" km";
     for (const [label,weekly,total] of [
-      ["Points",number(Math.floor(driver.weeklyMeters/1000)),number(driver.points)],
+      ["Points",number(Math.ceil(driver.weeklyMeters/1000)),number(driver.points)],
       ["Deliveries",number(driver.weeklyJobs),number(driver.jobs)],
       ["On jobs",km(driver.weeklyMeters-driver.weeklyExtraMeters),km(driver.meters-driver.extraMeters)],
       ["Freeroam",km(driver.weeklyExtraMeters),km(driver.extraMeters)],

@@ -39,7 +39,7 @@ To share with other drivers, run the server on an always-on host behind an HTTPS
 1. Drivers register and wait for an admin to approve their application. Admins can reject applications instead.
 2. Approved drivers can submit a manual job with its route, cargo, kilometres and evidence. Only approved jobs count. An admin can compare the evidence with the delivery receipt before accepting or rejecting the entry.
 3. Drivers can instead generate a personal token from the dashboard, download the Windows tracker and follow the [installation guide](tracker/README.md). Rotating a token invalidates its predecessor. Use a separate Windows user profile per driver.
-4. Each full kilometre across approved jobs earns one point. Rank thresholds are Recruit (0), Driver (1,000), Senior Driver (5,000), Fleet Captain (15,000), and Roadmaster (50,000).
+4. Points equal approved delivery and free roam kilometres added together and rounded up once per total. Rank thresholds are Recruit (0), Driver (1,000), Senior Driver (5,000), Fleet Captain (15,000), and Roadmaster (50,000).
 
 The tracker uses game telemetry, not a TruckersMP server attestation. Approval and retry protection prevent unreviewed manual entries and duplicate uploads; neither proves that a modified client is honest.
 

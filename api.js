@@ -580,7 +580,7 @@ export async function dispatch({
         weekStart + 604800,
       )
     ).map((row) => {
-      const points = Math.floor(row.meters / 1000);
+      const points = Math.ceil(row.meters / 1000);
       return { ...row, points, rank: row.assigned_rank ?? rank(points) };
     });
     const { points } = leaderboard.find((row) => row.id === user.id);

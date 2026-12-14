@@ -165,7 +165,7 @@ function overviewMetrics() {
   const stats=node("div",undefined,"stats overview-stats");
   for (const [title,value,unit,weekly,glyph] of [
     ["Total distance",number(me.meters/1000),"km",number(me.weeklyMeters/1000)+" km","route"],
-    ["Driver points",number(data.points),"pts",number(Math.floor(me.weeklyMeters/1000))+" pts","points"],
+    ["Driver points",number(data.points),"pts",number(Math.ceil(me.weeklyMeters/1000))+" pts","points"],
     ["Approved jobs",number(me.jobs),"",number(me.weeklyJobs)+(me.weeklyJobs===1?" job":" jobs"),"Fleet jobs"]
   ]) {
     const card=metric(title,value,"");

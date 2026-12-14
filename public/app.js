@@ -390,16 +390,16 @@ function standings(container) {
     const free = weeklyBoard ? driver.weeklyExtraMeters : driver.extraMeters;
     return {
       id:driver.id, name:driver.name, jobs:weeklyBoard ? driver.weeklyJobs : driver.jobs,
-      free, freePoints:Math.floor(free/1000), delivered:meters-free, points:Math.floor(meters/1000)
+      free, freePoints:Math.ceil(free/1000), delivered:meters-free, points:Math.ceil(meters/1000)
     };
   }).sort((a,b)=>b[boardMetric]-a[boardMetric] ||
     (boardMetric==="jobs" ? b.delivered-a.delivered : 0) || a.name.localeCompare(b.name));
   const sum = key => drivers.reduce((total,d)=>total+d[key],0);
   const km = meters => number(meters/1000)+" km";
   const stats = node("div",undefined,"stats");
-  stats.append(metric("Overall points",number(sum("points")),km(sum("delivered")+sum("free"))+" total"),
+  stats.append(metric("Overall points",number((sum("delivered")+sum("free"))/1000),km(sum("delivered")+sum("free"))+" total"),
     metric("Completed jobs",number(sum("jobs")),km(sum("delivered"))+" delivered"),
-    metric("Freeroam points",number(sum("freePoints")),km(sum("free"))+" outside deliveries"));
+    metric("Freeroam points",number(sum("free")/1000),km(sum("free"))+" outside deliveries"));
   const period = weeklyBoard ? "Since Monday, "+data.weekStart+" (UTC)" : "All time";
   const headings = {points:"Overall points",jobs:"Completed jobs",free:"Freeroam points"};
   box.append(filters,node("p",period+" · Approved records only","sub"),stats,node("h3",headings[boardMetric]));

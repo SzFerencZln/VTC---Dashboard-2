@@ -202,9 +202,10 @@ test("membership, manual review, telemetry retries and promotions", async (t) =>
     assert.equal((await api("tracked",distance,"",token)).status,200);
   }
   const driving = await dashboard(driver);
-  assert.equal(driving.points,1);
+  assert.equal(driving.points,2);
   assert.equal(driving.jobs.length,0);
   const totals = driving.leaderboard.find(row => row.id === driving.user.id);
+  assert.equal(totals.points,2);
   assert.equal(totals.weeklyMeters,1250);
   assert.equal(totals.weeklyExtraMeters,1250);
   assert.deepEqual(driving.recentJobs,[]);
@@ -227,7 +228,7 @@ test("membership, manual review, telemetry retries and promotions", async (t) =>
     { id: second.id, kind: "job", status: "rejected" },
     admin,
   );
-  assert.equal((await dashboard(driver)).points, 1);
+  assert.equal((await dashboard(driver)).points, 2);
   const member = {id:pending.id,rank:"Fleet Captain"};
   assert.equal((await api("member",member,driver)).status,403);
   assert.equal((await api("member",member,admin)).status,200);
