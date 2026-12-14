@@ -32,6 +32,170 @@ function mapPreferences() {
 // The tracker and game sector files already use the same X/Z plane.
 function mapPoint({x,z}) { return {x,z}; }
 
+function trafficMap(container) {
+  const root=node("section",undefined,"panel live-map traffic-map");
+  const bar=node("div",undefined,"map-bar"),server=node("select"),status=node("span","","sub");
+  server.setAttribute("aria-label","TruckersMP server");
+  for (const [id,label] of Object.entries({
+    "ets2/sim1":"ETS2 · Simulation 1","ets2/sim2":"ETS2 · Simulation 2","ets2/arc":"ETS2 · Arcade",
+    "ets2/sgp":"ETS2 · Singapore","ats/us-sim":"ATS · US Simulation","ats/sim":"ATS · Simulation",
+    "ats/us-arc":"ATS · US Arcade","promods/pm":"ProMods · Simulation","promods/pm-arc":"ProMods · Arcade"
+  })) server.add(new Option(label,id));
+  const link=(name,url)=>{
+    const a=node("a",name);a.href=url;a.target="_blank";a.rel="noopener noreferrer";return a;
+  };
+  bar.append(server,status,link("Individual trucks ↗","https://map.truckersmp.com/"));
+  if (document.fullscreenEnabled) bar.append(button("Full screen",()=>document.fullscreenElement?document.exitFullscreen():root.requestFullscreen()));
+  const layout=node("div",undefined,"map-layout"),stage=node("div",undefined,"map-stage");
+  const canvas=node("canvas"),ctx=canvas.getContext("2d"),paint=roadLayer();
+  canvas.setAttribute("aria-label","TruckersMP player counts by city. Use the traffic list to focus a city.");
+  const tools=node("div",undefined,"map-zoom"),key=node("div",undefined,"map-key");
+  for (const text of ["1–9","10–49","50+ players"]) key.append(node("span",text));
+  tools.append(button("+",()=>zoom(1.6)),button("−",()=>zoom(1/1.6)),button("Fit",fit));
+  stage.append(canvas,tools,key);
+  const side=node("div",undefined,"map-side"),search=node("input"),list=node("div",undefined,"map-roster");
+  search.type="search";search.placeholder="Search cities & roads";search.setAttribute("aria-label",search.placeholder);
+  const detail=node("p","Select a location for details.","sub");
+  side.append(search,detail,list);layout.append(stage,side);
+  const footer=node("p","","sub"),error=node("p","","remove");
+  error.setAttribute("role","status");
+  root.append(bar,error,layout,footer);container.append(root);
+  const norm=s=>s.toLowerCase().normalize("NFD").replace(/\p{M}/gu,"").replaceAll("ł","l").replaceAll("ø","o");
+  const aliases=new Map(Object.entries({
+    Prague:"Praha",Vienna:"Wien",Munich:"München",Hanover:"Hannover",Cologne:"Köln",
+    Frankfurt:"Frankfurt am Main",Nuremberg:"Nürnberg",Brussels:"Brussel",Antwerp:"Antwerpen",
+    Warsaw:"Warszawa",Copenhagen:"København",Gothenburg:"Göteborg",Geneva:"Genève",Tirana:"Tiranë",
+    Milan:"Milano",Rome:"Roma",Turin:"Torino",Venice:"Venezia",Florence:"Firenze",Genoa:"Genova",
+    Naples:"Napoli",Lisbon:"Lisboa",Seville:"Sevilla",Bucharest:"București",Sofia:"София",
+    Belgrade:"Београд",Athens:"Αθήνα",Skopje:"Скопје","Saint Petersburg":"Санкт-Петербург",
+    "Newcastle upon Tyne":"Newcastle",Thessaloniki:"Θεσσαλονίκη",Plovdiv:"Пловдив",Varna:"Варна"
+  }).map(([a,b])=>[norm(a),norm(b)]));
+  let atlas,rows=[],hits=[],selected,scale,cx,cz,w,h,drag,generation=0,timer;
+  function frame(points) {
+    if (!points.length) return;
+    const xs=points.map(p=>p[0]),zs=points.map(p=>p[1]);
+    cx=(Math.min(...xs)+Math.max(...xs))/2;cz=(Math.min(...zs)+Math.max(...zs))/2;
+    scale=Math.min(.06,.84*w/(Math.max(...xs)-Math.min(...xs)||1),.76*h/(Math.max(...zs)-Math.min(...zs)||1));
+    draw();
+  }
+  function fit() { selected=null;detail.textContent="Select a location for details.";if (atlas) frame(atlas.cities); }
+  function zoom(by,x=w/2,y=h/2) {
+    if (!scale) return;
+    const next=Math.max(.0008,Math.min(1,scale*by));
+    cx+=(x-w/2)*(1/scale-1/next);cz+=(y-h/2)*(1/scale-1/next);scale=next;draw();
+  }
+  function draw() {
+    hits=[];
+    ctx.fillStyle="#15191f";ctx.fillRect(0,0,w,h);
+    if (!atlas || !scale) return;
+    paint(ctx,atlas,cx,cz,w,h,scale);
+    ctx.textAlign="center";ctx.textBaseline="middle";ctx.font="bold 12px system-ui";
+    for (const row of selected?[selected,...rows]:rows) {
+      if (row!==selected && (row.type!=="city" || !row.players)) continue;
+      for (const [a,b] of row.points) {
+        const x=w/2+(a-cx)*scale,y=h/2+(b-cz)*scale;
+        if (x<0||y<0||x>w||y>h) continue;
+        const label=row.points.length>1 ? "•" : String(row.players);
+        const radius=Math.max(11,ctx.measureText(label).width/2+5);
+        if (hits.some(p=>Math.abs(p.x-x)<radius+p.r && Math.abs(p.y-y)<radius+p.r)) continue;
+        ctx.fillStyle=row.players>=50?"#ff7169":row.players>=10?"#ff9b43":"#68e6aa";
+        ctx.strokeStyle=row===selected?"white":"#15191f";ctx.lineWidth=2;
+        ctx.beginPath();ctx.arc(x,y,radius,0,Math.PI*2);ctx.fill();ctx.stroke();
+        ctx.fillStyle="#101319";ctx.fillText(label,x,y);
+        hits.push({x,y,row,r:radius});
+        if (scale>.018 && row.points.length===1) {
+          ctx.strokeStyle="#15191f";ctx.lineWidth=4;ctx.strokeText(row.name,x,y+radius+11);
+          ctx.fillStyle="white";ctx.fillText(row.name,x,y+radius+11);
+        }
+      }
+    }
+  }
+  function describe(row) {
+    detail.textContent=row.name+" · "+row.players+" players"+(!row.points.length?" · List only, outside mapped coverage":row.points.length>1?" · Route endpoints":"");
+  }
+  function select(row) {
+    selected=row;
+    describe(row);
+    frame(row.points);draw();
+  }
+  function roster() {
+    const q=norm(search.value.trim()),scroll=list.scrollTop;
+    const matches=rows.filter(r=>norm(r.name).includes(q)||r.points.some(p=>norm(p[2]).includes(q)));
+    list.replaceChildren(...matches.map(r=>{
+      const b=button(r.name,()=>select(r));
+      b.append(node("small",r.type+" · "+r.players+" players"+(r.points.length?"":" · List only"),"sub"));
+      return b;
+    }));
+    if (!matches.length) list.append(node("p","No locations found."));
+    list.scrollTop=scroll;
+  }
+  search.oninput=()=>{list.scrollTop=0;roster();};
+  canvas.onwheel=e=>{e.preventDefault();zoom(e.deltaY<0?1.3:1/1.3,e.offsetX,e.offsetY);};
+  canvas.onpointerdown=e=>{
+    if (!scale) return;
+    canvas.setPointerCapture(e.pointerId);drag={x:e.offsetX,y:e.offsetY,cx,cz};
+  };
+  canvas.onpointermove=e=>{
+    if (!drag) return;
+    cx=drag.cx+(drag.x-e.offsetX)/scale;cz=drag.cz+(drag.y-e.offsetY)/scale;draw();
+  };
+  canvas.onpointerup=e=>{
+    if (drag && Math.hypot(e.offsetX-drag.x,e.offsetY-drag.y)<5) {
+      const hit=hits.find(p=>Math.hypot(p.x-e.offsetX,p.y-e.offsetY)<=p.r+3);
+      if (hit) select(hit.row);
+    }
+    drag=null;
+  };
+  canvas.onpointercancel=()=>drag=null;
+  const observer=new ResizeObserver(resize);
+  function resize() {
+    const ratio=Math.min(2,devicePixelRatio||1);
+    w=stage.clientWidth;h=stage.clientHeight;canvas.width=w*ratio;canvas.height=h*ratio;
+    ctx.setTransform(ratio,0,0,ratio,0,0);draw();
+  }
+  resize();observer.observe(stage);
+  async function refreshTraffic(id) {
+    if (!root.isConnected) {observer.disconnect();return;}
+    if (document.hidden) {
+      timer=setTimeout(()=>refreshTraffic(id),5000);
+      return;
+    }
+    try {
+      const [roads,snapshot]=await Promise.all([atlas||loadRoads(server.value.startsWith("ats/")?"ATS":"ETS2"),request("traffic/"+server.value)]);
+      if (id!==generation || !root.isConnected) return;
+      const cities=new Map(roads.cities.map(c=>[norm(c[2]),c]));
+      rows=snapshot.locations.map(r=>{
+        const names=r.type==="road"?r.name.split(" - "):r.type==="city"?[r.name]:[];
+        const points=names.map(n=>cities.get(aliases.get(norm(n))||norm(n)));
+        return {...r,points:points.every(Boolean)&&(r.type!=="road"||points.length===2)?points:[]};
+      });
+      if (!atlas) {atlas=roads;fit();}
+      if (selected) {
+        selected=rows.find(r=>r.name===selected.name && r.type===selected.type);
+        if (selected) describe(selected);
+        else detail.textContent="Location no longer reported.";
+      }
+      status.textContent=number(snapshot.players)+" online · Received "+new Date(snapshot.received).toLocaleTimeString();
+      error.textContent="";roster();draw();
+    } catch (e) {
+      if (id!==generation) return;
+      error.textContent=e.message+" "+(atlas?"Showing the last successful update.":"Retrying in one minute.");
+      if (!atlas) status.textContent="Offline";
+    } finally {
+      if (id===generation) timer=setTimeout(()=>refreshTraffic(id),60000);
+    }
+  }
+  server.onchange=()=>{
+    clearTimeout(timer);atlas=scale=selected=drag=null;rows=[];search.value="";list.replaceChildren();draw();
+    status.textContent="Loading traffic…";error.textContent="";detail.textContent="";
+    footer.replaceChildren("City counts refresh every minute. Zoom in for overlapping markers. ",
+      server.value.startsWith("ats/")?"Roads cover California, Nevada and Arizona. ":"Base game roads only. ",
+      "Traffic by ",link("Krashnz","https://traffic.krashnz.com/")," · ",link("Official TruckersMP map","https://map.truckersmp.com/"));
+    void refreshTraffic(++generation);
+  };
+  server.onchange();
+}
+
 async function loadRoads(game) {
   const res=await fetch(game==="ATS"?"/usa.roads":"/europe.roads");
   if (!res.ok) throw Error("Map unavailable");

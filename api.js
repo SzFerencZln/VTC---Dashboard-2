@@ -3,6 +3,7 @@ import { security, deviceName, gmailKey, mailboxSQL } from "./security.js";
 import { privacy } from "./privacy.js";
 import { fleetMap,localFleet,preferences } from "./live.js";
 import { convoys } from "./convoys.js";
+import { traffic } from "./traffic.js";
 const secret = () => randomBytes(32).toString("base64url");
 const hash = (value) => createHash("sha256").update(value).digest("hex");
 const ranks = [
@@ -213,6 +214,11 @@ export async function dispatch({
         Date.now(),
       );
   if (!user) fail(401, "Sign in required.");
+  if (route.startsWith("GET /api/traffic/")) {
+    const snapshot=await traffic(route.slice("GET /api/traffic/".length));
+    if (!snapshot) fail(503,"Traffic feed unavailable. Retrying shortly.");
+    return reply(snapshot);
+  }
   if (liveUpload || route==="GET /api/map" || route==="POST /api/map-settings")
     return fleetMap({route,user,get,all,run,reply,data,fail,secret,fleet});
   if (route === "POST /api/security") return auth.settings(user,hash(cookie));

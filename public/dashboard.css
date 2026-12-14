@@ -314,3 +314,11 @@ body:has(#mobile-nav[open]) { overflow:hidden; }
 .bot-check h2 { margin:0; font-size:1.25rem; }
 .bot-check p { color:#bfc5cf; }
 .bot-check button { margin-top:16px; }
+
+.traffic-map .map-key span:nth-child(3)::before { background:#ff7169; }
+.traffic-map .map-roster { max-height:clamp(260px,48vh,640px); }
+.traffic-map .map-bar a { color:var(--orange); font-weight:600; }
+.traffic-map .map-side input { width:100%; }
+.traffic-map .remove:empty { display:none; }
+.traffic-map .map-roster button { padding:.65rem .8rem; }
+.traffic-map .map-roster small { margin-top:.15rem; }
