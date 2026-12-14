@@ -322,3 +322,5 @@ body:has(#mobile-nav[open]) { overflow:hidden; }
 .traffic-map .remove:empty { display:none; }
 .traffic-map .map-roster button { padding:.65rem .8rem; }
 .traffic-map .map-roster small { margin-top:.15rem; }
+.traffic-dot-grid { display:grid; grid-template-columns:repeat(20,1fr); gap:3px; margin-top:.6rem; max-width:210px; max-height:160px; overflow:auto; }
+.traffic-dot-grid i { width:100%; aspect-ratio:1; border-radius:50%; background:currentColor; }

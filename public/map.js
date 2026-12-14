@@ -44,7 +44,17 @@ function trafficMap(container) {
   const link=(name,url)=>{
     const a=node("a",name);a.href=url;a.target="_blank";a.rel="noopener noreferrer";return a;
   };
-  bar.append(server,status,link("Individual trucks ↗","https://map.truckersmp.com/"));
+  const mode=node("select");
+  mode.setAttribute("aria-label","Traffic display");
+  mode.add(new Option("Player dots","dots"));
+  mode.add(new Option("City counts","counts"));
+  const explanation=node("p","Each dot represents one player in a city. Dots are grouped by count and do not show exact truck positions.","sub");
+  mode.onchange=()=>{
+    explanation.hidden=mode.value!=="dots";
+    if (selected) describe(selected);
+    draw();
+  };
+  bar.append(server,mode,status,link("Exact positions ↗","https://map.truckersmp.com/"));
   if (document.fullscreenEnabled) bar.append(button("Full screen",()=>document.fullscreenElement?document.exitFullscreen():root.requestFullscreen()));
   const layout=node("div",undefined,"map-layout"),stage=node("div",undefined,"map-stage");
   const canvas=node("canvas"),ctx=canvas.getContext("2d"),paint=roadLayer();
@@ -59,7 +69,7 @@ function trafficMap(container) {
   side.append(search,detail,list);layout.append(stage,side);
   const footer=node("p","","sub"),error=node("p","","remove");
   error.setAttribute("role","status");
-  root.append(bar,error,layout,footer);container.append(root);
+  root.append(bar,explanation,error,layout,footer);container.append(root);
   const norm=s=>s.toLowerCase().normalize("NFD").replace(/\p{M}/gu,"").replaceAll("ł","l").replaceAll("ø","o");
   const aliases=new Map(Object.entries({
     Prague:"Praha",Vienna:"Wien",Munich:"München",Hanover:"Hannover",Cologne:"Köln",
@@ -84,6 +94,7 @@ function trafficMap(container) {
     const next=Math.max(.0008,Math.min(1,scale*by));
     cx+=(x-w/2)*(1/scale-1/next);cz+=(y-h/2)*(1/scale-1/next);scale=next;draw();
   }
+  const colour=n=>n>=50?"#ff7169":n>=10?"#ff9b43":"#68e6aa";
   function draw() {
     hits=[];
     ctx.fillStyle="#15191f";ctx.fillRect(0,0,w,h);
@@ -96,22 +107,46 @@ function trafficMap(container) {
         const x=w/2+(a-cx)*scale,y=h/2+(b-cz)*scale;
         if (x<0||y<0||x>w||y>h) continue;
         const label=row.points.length>1 ? "•" : String(row.players);
-        const radius=Math.max(11,ctx.measureText(label).width/2+5);
+        const dots=mode.value==="dots" && row.points.length===1 && row.players>0 && row.players<=5000;
+        const dotScale=row===selected?4:Math.min(3.5,1.8+scale*60);
+        const radius=dots?Math.min(96,Math.max(7,Math.sqrt(row.players)*dotScale+4)):Math.max(11,ctx.measureText(label).width/2+5);
         if (hits.some(p=>Math.abs(p.x-x)<radius+p.r && Math.abs(p.y-y)<radius+p.r)) continue;
-        ctx.fillStyle=row.players>=50?"#ff7169":row.players>=10?"#ff9b43":"#68e6aa";
-        ctx.strokeStyle=row===selected?"white":"#15191f";ctx.lineWidth=2;
+        ctx.fillStyle=dots?"#10151df5":colour(row.players);
+        ctx.strokeStyle=row===selected?"white":dots?colour(row.players):"#15191f";ctx.lineWidth=dots?1:2;
         ctx.beginPath();ctx.arc(x,y,radius,0,Math.PI*2);ctx.fill();ctx.stroke();
-        ctx.fillStyle="#101319";ctx.fillText(label,x,y);
+        if (dots) {
+          // A packed count symbol at the city centre, never simulated road positions.
+          const spacing=(radius-4)/Math.sqrt(row.players);
+          ctx.fillStyle=colour(row.players);
+          ctx.beginPath();
+          for (let i=0;i<row.players;i++) {
+            const angle=i*2.39996323,d=spacing*Math.sqrt(i);
+            const px=x+d*Math.cos(angle),py=y+d*Math.sin(angle);
+            const size=spacing*(row.players===1 ? .9 : .62);
+            ctx.moveTo(px+size,py);ctx.arc(px,py,size,0,Math.PI*2);
+          }
+          ctx.fill();
+        } else {
+          ctx.fillStyle="#101319";ctx.fillText(label,x,y);
+        }
         hits.push({x,y,row,r:radius});
-        if (scale>.018 && row.points.length===1) {
-          ctx.strokeStyle="#15191f";ctx.lineWidth=4;ctx.strokeText(row.name,x,y+radius+11);
-          ctx.fillStyle="white";ctx.fillText(row.name,x,y+radius+11);
+        if ((scale>.018 || row===selected) && row.points.length===1) {
+          const title=dots?row.name+" · "+number(row.players):row.name;
+          ctx.strokeStyle="#15191f";ctx.lineWidth=4;ctx.strokeText(title,x,y+radius+11);
+          ctx.fillStyle="white";ctx.fillText(title,x,y+radius+11);
         }
       }
     }
   }
   function describe(row) {
     detail.textContent=row.name+" · "+row.players+" players"+(!row.points.length?" · List only, outside mapped coverage":row.points.length>1?" · Route endpoints":"");
+    if (mode.value==="dots" && row.points.length!==1 && row.players && row.players<=5000) {
+      const chart=node("span",undefined,"traffic-dot-grid");
+      chart.setAttribute("aria-hidden","true");
+      chart.style.color=colour(row.players);
+      for (let i=0;i<row.players;i++) chart.append(node("i"));
+      detail.append(chart);
+    }
   }
   function select(row) {
     selected=row;
