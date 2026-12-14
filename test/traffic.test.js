@@ -14,6 +14,7 @@ test("traffic returns only aggregate fields, busiest first, with a cached result
     calls++;
     assert.equal(url,"https://traffic.krashnz.com/api/v4/server/ets2/sim1");
     assert.equal(options.headers,undefined);
+    assert.equal(options.redirect,"manual");
     return Response.json({server:{game:"ets2",url:"sim1",players:150},traffic:[{locations:[
       {name:"Calais",type:"city",players:12,extra:"unused"},
       {name:"Alpine Route",type:"road",players:40},
@@ -28,6 +29,7 @@ test("traffic returns only aggregate fields, busiest first, with a cached result
 });
 
 test("missing and mismatched feeds cannot show invented totals",async()=>{
+  assert.equal(await traffic("ets2/arc",async()=>Response.redirect("https://example.org")),null);
   assert.equal(await traffic("ats/sim",async()=>new Response("",{status:503})),null);
   assert.equal(await traffic("ats/us-sim",async()=>Response.json({server:{game:"ats",url:"sim",players:15}})),null);
 });

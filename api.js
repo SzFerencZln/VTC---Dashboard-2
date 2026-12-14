@@ -216,7 +216,7 @@ export async function dispatch({
   if (!user) fail(401, "Sign in required.");
   if (route.startsWith("GET /api/traffic/")) {
     const snapshot=await traffic(route.slice("GET /api/traffic/".length));
-    if (!snapshot) fail(503,"Traffic feed unavailable. Retrying shortly.");
+    if (!snapshot) fail(503,"Traffic feed unavailable.");
     return reply(snapshot);
   }
   if (liveUpload || route==="GET /api/map" || route==="POST /api/map-settings")

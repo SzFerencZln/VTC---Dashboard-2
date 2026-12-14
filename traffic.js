@@ -7,11 +7,9 @@ export async function traffic(key,send=fetch) {
   if (!allowed.has(key)) throw Object.assign(Error("Unknown traffic server."),{status:404});
   const previous=cache.get(key);
   if (previous?.until>Date.now()) return previous.value;
-  const entry={until:Date.now()+15000};
-  cache.set(key,entry);
   try {
     const response=await send("https://traffic.krashnz.com/api/v4/server/"+key,{
-      redirect:"error",signal:AbortSignal.timeout(8000),cf:{cacheTtl:60,cacheEverything:true}
+      redirect:"manual",signal:AbortSignal.timeout(8000),cf:{cacheTtl:60,cacheEverything:true}
     });
     if (!response.ok) throw Error();
     const {server,traffic:groups}=await response.json();
@@ -21,8 +19,11 @@ export async function traffic(key,send=fetch) {
       .map(({name,type,players})=>({name,type,players}))
       .sort((a,b)=>b.players-a.players);
     if (!locations.length) throw Error();
-    entry.value={players:server.players,locations,received:Date.now()};
-    entry.until=Date.now()+60000;
-    return entry.value;
-  } catch { return null; }
+    const value={players:server.players,locations,received:Date.now()};
+    cache.set(key,{value,until:Date.now()+60000});
+    return value;
+  } catch {
+    if (!(cache.get(key)?.until>Date.now())) cache.set(key,{value:null,until:Date.now()+15000});
+    return cache.get(key).value;
+  }
 }
